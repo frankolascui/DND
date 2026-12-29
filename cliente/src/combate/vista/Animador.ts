@@ -1,0 +1,577 @@
+// ============================================================
+// ANIMADOR: convierte la lista de eventos del motor en imágenes
+// Va de uno en uno. `await` significa "espera a que esto acabe
+// antes de seguir con la línea siguiente".
+// ============================================================
+import Phaser from "phaser";
+import { clave } from "../mapa";
+import { ORIGEN_Y, TX, TY, type Figura } from "./Figura";
+import { texto } from "./arte";
+import { sonido } from "./sonido";
+import type { Casilla, Combate, Evento, GolpeAnunciado } from "../tipos";
+
+type Tirada = Extract<Evento, { t: "tirada" }>;
+const ANCHO = 640, ALTO = 360;
+const PALABRA: Record<string, [string, string]> = { ataque: ["acierta", "falla"], "salvación": ["se salva", "no se salva"], prueba: ["lo consigue", "no lo consigue"] };
+const COLOR_DANO: Record<string, number> = {
+  fuego: 0xffa040, "frío": 0x9fe0ff, fuerza: 0xd0a8ff, radiante: 0xffe89a, contundente: 0xfff0d8, cortante: 0xfff0d8, perforante: 0xfff0d8,
+};
+
+export interface Pantalla {
+  /** El HUD escucha para cambiar vida, Ímpetu, orden y registro. */
+  alEvento(e: Evento): void;
+  registrar(linea: string): void;
+}
+
+export class Animador {
+  velocidad = 1;
+  temblor = true;
+  figuras = new Map<string, Figura>();
+  anuncio?: GolpeAnunciado;
+  private objetos = new Map<string, Phaser.GameObjects.Sprite>();
+  private luces = new Map<string, Phaser.GameObjects.Image>();
+  private dadosVivos: Phaser.GameObjects.GameObject[] = [];
+  private brasas!: Phaser.GameObjects.Particles.ParticleEmitter;
+
+  constructor(private s: Phaser.Scene, private c: Combate, private mundo: Phaser.GameObjects.Layer,
+    private encima: Phaser.GameObjects.Layer, private pantalla: Pantalla) {}
+
+  // ---------- utilidades ----------
+  espera(ms: number): Promise<void> {
+    return new Promise((si) => this.s.time.delayedCall(ms / this.velocidad, si));
+  }
+  private mueve(targets: object | object[], props: Record<string, unknown>, ms: number, ease = "Linear"): Promise<void> {
+    return new Promise((si) => {
+      this.s.tweens.add({ targets, ...props, duration: ms / this.velocidad, ease, onComplete: () => si(), onStop: () => si() });
+    });
+  }
+  private f(id: string): Figura { return this.figuras.get(id)!; }
+  centroDe(p: Casilla): { x: number; y: number } { return { x: p.x * TX + 16, y: ORIGEN_Y + p.y * TY + 12 }; }
+  private agita(fuerza: number, ms: number): void {
+    if (this.temblor) this.s.cameras.main.shake(ms / this.velocidad, fuerza);
+  }
+
+  /** Efecto animado de un solo uso, que se borra al acabar. */
+  efecto(anim: string, x: number, y: number, op: { escala?: number; tinte?: number; flip?: boolean; angulo?: number; suma?: boolean; origenY?: number } = {}): Phaser.GameObjects.Sprite {
+    const e = this.s.add.sprite(x, y, anim, 0).setDepth(500).setScale(op.escala ?? 1).setFlipX(!!op.flip).setAngle(op.angulo ?? 0);
+    if (op.tinte !== undefined) e.setTint(op.tinte);
+    if (op.suma) e.setBlendMode(Phaser.BlendModes.ADD);
+    if (op.origenY !== undefined) e.setOrigin(0.5, op.origenY);
+    this.mundo.add(e);
+    e.anims.timeScale = this.velocidad;
+    e.play(anim).once("animationcomplete", () => e.destroy());
+    return e;
+  }
+  destello(x: number, y: number, color: number, escala = 1, ms = 350): void {
+    const l = this.s.add.image(x, y, "luz").setTint(color).setBlendMode(Phaser.BlendModes.ADD).setScale(escala).setDepth(490);
+    this.mundo.add(l);
+    this.s.tweens.add({ targets: l, alpha: 0, duration: ms / this.velocidad, onComplete: () => l.destroy() });
+  }
+  particulas(x: number, y: number, frame: number, tinte: number | number[], n: number, vel = 90, vida = 450, gravedad = 120): void {
+    const p = this.s.add.particles(x, y, "particulas", {
+      frame, tint: Array.isArray(tinte) ? tinte : [tinte], speed: { min: vel * 0.3, max: vel }, angle: { min: 0, max: 360 }, lifespan: { min: vida * 0.5, max: vida },
+      gravityY: gravedad, alpha: { start: 1, end: 0 }, emitting: false,
+    }).setDepth(510);
+    this.mundo.add(p);
+    p.explode(n);
+    this.s.time.delayedCall(vida + 50, () => p.destroy());
+  }
+  numero(x: number, y: number, t: string, color: number, grande = false): void {
+    const n = texto(this.s, x, y, t, color, "letra").setOrigin(0.5, 1).setScale(grande ? 3 : 2).setDepth(600);
+    this.mundo.add(n);
+    this.s.tweens.add({ targets: n, y: y - 18, duration: 260 / this.velocidad, ease: "Back.Out" });
+    this.s.tweens.add({ targets: n, alpha: 0, y: y - 30, delay: 620 / this.velocidad, duration: 260 / this.velocidad, onComplete: () => n.destroy() });
+  }
+
+  /** Lo alto se vuelve algo transparente si tapa a alguien. Se llama en cada fotograma. */
+  destapar(): void {
+    const figs = [...this.figuras.values()].filter((f) => !f.muerta);
+    const suaviza = (sp: Phaser.GameObjects.Sprite, ancho: number, alto: number, minimo: number, yo?: Figura) => {
+      const tapa = figs.some((o) => o !== yo && o.sprite.y < sp.y && sp.y - o.sprite.y < alto && Math.abs(o.sprite.x - sp.x) < ancho);
+      sp.alpha += ((tapa ? minimo : 1) - sp.alpha) * 0.15;
+    };
+    for (const f of figs) if (f.unidad.tam > 1) suaviza(f.sprite, 72, 150, 0.72, f);
+    for (const o of this.c.objetos) if (o.tipo === "columna") suaviza(this.objetos.get(o.id)!, 40, o.usado ? 40 : 110, 0.5);
+  }
+
+  // ---------- montar la sala ----------
+  montar(crear: (u: Combate["unidades"][number]) => Figura): void {
+    this.mundo.add(this.s.add.image(0, 0, "sala").setOrigin(0).setDepth(0));
+    for (const o of this.c.objetos) {
+      const p = this.centroDe(o);
+      const col = o.tipo === "columna";
+      const sp = this.s.add.sprite(p.x, p.y + 6, o.tipo, 0).setOrigin(0.5, col ? 124 / 132 : 57 / 64).setDepth(p.y + 6);
+      const sombra = this.s.add.ellipse(p.x, p.y + 6, col ? 50 : 30, col ? 16 : 9, 0x08060c, 0.5).setDepth(1);
+      this.mundo.add([sombra, sp]);
+      if (!col) { sp.play({ key: "fuego", startFrame: Math.floor(Math.random() * 4) }); this.luz(o.id, p.x, p.y - 12); }
+      this.objetos.set(o.id, sp);
+    }
+    for (const u of this.c.unidades) this.figuras.set(u.id, crear(u));
+    // Ascuas flotando siempre en el aire: la sala nunca está del todo quieta.
+    this.brasas = this.s.add.particles(0, 0, "particulas", {
+      frame: [0, 0, 1], tint: [0xffaa46, 0xff6e28, 0xffe28c], x: { min: 180, max: ANCHO }, y: { min: 180, max: 320 },
+      speedY: { min: -26, max: -8 }, speedX: { min: -8, max: 8 }, lifespan: { min: 2500, max: 5000 }, alpha: { start: 0.9, end: 0 }, frequency: 130,
+    }).setDepth(480);
+    this.mundo.add(this.brasas);
+  }
+  private luz(id: string, x: number, y: number): void {
+    const l = this.s.add.image(x, y, "luz").setTint(0xb85a1e).setBlendMode(Phaser.BlendModes.ADD).setScale(1.7, 1.3).setAlpha(0.55).setDepth(470);
+    this.mundo.add(l);
+    this.s.tweens.add({ targets: l, alpha: 0.42, scaleX: 1.6, duration: 170, yoyo: true, repeat: -1, repeatDelay: 90, ease: "Stepped", easeParams: [2] });
+    this.luces.set(id, l);
+  }
+
+  // ---------- reproducir ----------
+  async reproducir(ev: Evento[]): Promise<void> {
+    for (let i = 0; i < ev.length; i++) {
+      const e = ev[i];
+      this.pantalla.alEvento(e);
+      switch (e.t) {
+        case "mover": await this.mover(e.id, e.ruta, e.modo); break;
+        case "gesto": await this.gesto(e, ev[i + 1]?.t === "tirada" ? ev[i + 1] as Tirada : undefined); break;
+        case "tirada": await this.tirada(e); break;
+        case "fallo": await this.fallo(e.id); break;
+        case "dano": await this.dano(e, ev[i + 1]?.t === "dano"); break;
+        case "cura": await this.cura(e.id, e.cantidad, e.pg); break;
+        case "estado": this.f(e.id).estado(e.estado, e.pone); break;
+        case "caer": await this.caer(e.id); break;
+        case "levantar": { const f = this.f(e.id); f.caida = false; f.quieto(); f.colocar(); await this.espera(150); break; }
+        case "morir": await this.morir(e.id); break;
+        case "ultima": break;
+        case "conjunto": await this.conjunto(e); break;
+        case "anuncio": await this.anunciar(e.golpe); break;
+        case "anuncioFuera": {
+          const f = this.anuncio && this.f(this.anuncio.de);
+          if (f) { f.preparada = false; f.quieto(); }
+          this.anuncio = undefined;
+          if (e.motivo === "interrumpido") { this.aviso("¡Interrumpido!", 0x9fe0ff); await this.espera(500); }
+          break;
+        }
+        case "golpeAnunciado": await this.golpeAnunciado(e.golpe); break;
+        case "fase": await this.fase(e.id, e.lava); break;
+        case "objeto": await this.objeto(e.id, e.casillas); break;
+        case "turno": this.quitarDados(); break;
+        default: break;
+      }
+    }
+    this.quitarDados();
+  }
+
+  private async mover(id: string, ruta: Casilla[], modo = "andar"): Promise<void> {
+    const f = this.f(id);
+    if (modo === "magia") {
+      this.particulas(f.centro.x, f.centro.y, 2, [0x9fb8ff, 0x6a7ad8], 22, 70, 500, -40);
+      await this.mueve(f.sprite, { alpha: 0 }, 140);
+      const p = f.punto(ruta[0]);
+      f.sprite.setPosition(p.x, p.y); f.casilla = ruta[0]; f.colocar();
+      this.particulas(f.centro.x, f.centro.y, 2, [0x9fb8ff, 0x6a7ad8], 22, 70, 500, -40);
+      await this.mueve(f.sprite, { alpha: 1 }, 140);
+      return;
+    }
+    if (modo === "andar") f.andar(); else f.pose("dolor");
+    let n = 0;
+    for (const q of ruta) {
+      const p = f.punto(q);
+      if (modo === "andar") f.mirar(p.x - f.sprite.x);
+      if (n++ % 2 === 0) sonido.paso();
+      if (f.unidad.tam > 1) { this.agita(0.003, 90); sonido.golpe(); }
+      await new Promise<void>((si) => this.s.tweens.add({
+        targets: f.sprite, x: p.x, y: p.y, duration: (f.unidad.tam > 1 ? 300 : modo === "andar" ? 105 : 70) / this.velocidad,
+        onUpdate: () => f.colocar(), onComplete: () => si(),
+      }));
+      f.casilla = q;
+    }
+    f.quieto(); f.colocar();
+  }
+
+  // ---------- gestos: cada poder se ve distinto ----------
+  private async gesto(e: Extract<Evento, { t: "gesto" }>, prox?: Tirada): Promise<void> {
+    const f = this.f(e.id), o = e.objetivo ? this.f(e.objetivo) : undefined;
+    if (o && o !== f) f.mirar(o.sprite.x - f.sprite.x);
+    else if (e.casillas?.length) f.mirar(this.centroDe(e.casillas[Math.floor(e.casillas.length / 2)]).x - f.sprite.x);
+    // Los ataques con tirada esperan al dado: el gesto se hace al saber si acierta.
+    if (prox && prox.que === "ataque") { this.pendiente = { poder: e.poder, de: f, a: o }; f.pose("alzar"); return; }
+    await this.lanzar(e.poder, f, o, true, e.casillas);
+  }
+  private pendiente?: { poder: string; de: Figura; a?: Figura };
+
+  private async lanzar(poder: string, f: Figura, o: Figura | undefined, acierta: boolean, casillas?: Casilla[]): Promise<void> {
+    const punta = { x: f.sprite.x + f.lado * 26, y: f.centro.y - 12 };
+    switch (poder) {
+      case "espada": case "espadaCorta": case "segundaDaga": case "maza": case "empujar": case "golpe": {
+        if (f.unidad.clase === "ascua") { await this.proyectil("p_fuego", f.centro, o!, acierta); break; }
+        const x0 = f.sprite.x, dx = o ? Math.sign(o.sprite.x - x0) * 12 : f.lado * 8;
+        f.pose("alzar");
+        await this.espera(f.unidad.tam > 1 ? 160 : 70);
+        f.pose("golpe");
+        sonido.tajo();
+        void this.mueve(f.sprite, { x: x0 + dx }, 60, "Quad.Out");
+        if (o && poder !== "empujar") {
+          const jefe = f.unidad.tam > 1;
+          this.efecto("tajo", o.sprite.x - dx, o.centro.y, { flip: f.lado < 0, escala: jefe ? 1.4 : 1 });
+        }
+        await this.espera(90);
+        void this.mueve(f.sprite, { x: x0 }, 160).then(() => { if (!f.caida && !f.muerta) f.quieto(); });
+        break;
+      }
+      case "daga": f.pose("golpe"); sonido.tajo(); await this.proyectil("p_saeta", punta, o!, acierta, 0xd5e2f5); f.quieto(); break;
+      case "descarga": case "abrasador": f.pose("golpe"); sonido.fuego(); await this.proyectil("p_fuego", punta, o!, acierta); f.quieto(); break;
+      case "escarcha": f.pose("golpe"); sonido.hielo(); await this.proyectil("p_hielo", punta, o!, acierta); f.quieto(); break;
+      case "saeta": f.pose("magia"); sonido.luz(); await this.proyectil("p_saeta", punta, o!, acierta); f.quieto(); break;
+      case "proyectil":
+        f.pose("magia"); this.circulo(f, 0xb070ff);
+        await this.espera(150);
+        await Promise.all([0, 1, 2].map(async (i) => { await this.espera(i * 90); sonido.magia(); await this.proyectil("p_dardo", punta, o!, true, undefined, (i - 1) * 34); }));
+        f.quieto(); break;
+      case "manosArdientes":
+        f.pose("golpe"); sonido.fuego(); sonido.explosion(); this.agita(0.004, 250);
+        for (const p of casillas ?? []) {
+          const q = this.centroDe(p), d = Phaser.Math.Distance.Between(f.sprite.x, f.sprite.y, q.x, q.y);
+          this.s.time.delayedCall(d * 2 / this.velocidad, () => { this.efecto("explosion", q.x, q.y - 8, { escala: 0.7 }); this.destello(q.x, q.y, 0xff7a28, 0.6); });
+        }
+        await this.espera(420); f.quieto(); break;
+      case "llama": f.pose("magia"); sonido.luz(); this.efecto("rayoLuz", o!.sprite.x, o!.sprite.y + 6, { origenY: 136 / 150 }); this.destello(o!.sprite.x, o!.centro.y, 0xffe08a, 0.9, 500); await this.espera(300); f.quieto(); break;
+      case "armaEspiritual": {
+        const m = this.s.add.image(o!.sprite.x - 34 * f.lado, o!.cima.y - 4, "martillo").setDepth(505).setFlipX(f.lado < 0).setAngle(-70 * f.lado).setAlpha(0);
+        this.mundo.add(m); sonido.luz();
+        await this.mueve(m, { alpha: 1 }, 120);
+        await this.mueve(m, { angle: 50 * f.lado, x: o!.sprite.x - 14 * f.lado, y: o!.centro.y }, 130, "Quad.In");
+        void this.mueve(m, { alpha: 0 }, 220).then(() => m.destroy());
+        break;
+      }
+      case "curarHeridas": case "palabra": case "canalizar": case "bendicion": case "segundoAliento": case "ayudar": case "pocion": {
+        if (poder !== "pocion" && poder !== "ayudar") { f.pose("magia"); this.circulo(poder === "canalizar" || poder === "segundoAliento" ? f : o ?? f, 0xffe08a); }
+        if (poder === "bendicion") { sonido.luz(); for (const x of this.c.unidades) if (x.estados.some((q) => q.nombre === "bendecido")) { const q = this.f(x.id); this.particulas(q.centro.x, q.centro.y - 10, 3, 0xffe9a8, 12, 40, 700, -60); } }
+        await this.espera(260); if (!f.caida) f.quieto(); break;
+      }
+      case "escudo": this.circulo(f, 0x7db4ff); this.destello(f.centro.x, f.centro.y, 0x5a90ff, 0.8); this.aviso("¡Escudo!", 0x9fc8ff, f); sonido.magia(); await this.espera(260); break;
+      case "oleada": this.destello(f.centro.x, f.centro.y, 0xff8a3a, 1); this.aviso("¡Oleada!", 0xffb35a, f); sonido.impetu(); await this.espera(300); break;
+      case "intimidar": f.pose("magia"); this.efecto("onda", f.sprite.x, f.sprite.y, { tinte: 0xc79be8 }); this.agita(0.003, 160); await this.espera(260); f.quieto(); break;
+      case "pasoBrumoso": sonido.magia(); break;
+      default: break;
+    }
+  }
+
+  private circulo(f: Figura, color: number): void {
+    const c = this.s.add.sprite(f.sprite.x, f.sprite.y, "circulo").setTint(color).setDepth(2).setScale(0.2).setBlendMode(Phaser.BlendModes.ADD).play("circulo");
+    this.mundo.add(c);
+    this.s.tweens.add({ targets: c, scale: 0.75, duration: 200 / this.velocidad, ease: "Back.Out" });
+    this.s.tweens.add({ targets: c, alpha: 0, delay: 380 / this.velocidad, duration: 250 / this.velocidad, onComplete: () => c.destroy() });
+    this.destello(f.sprite.x, f.sprite.y - 10, color, 0.7, 600);
+  }
+
+  private async proyectil(anim: string, de: { x: number; y: number }, o: Figura, acierta: boolean, tinte?: number, curva = 0): Promise<void> {
+    const a = { ...o.centro };
+    if (!acierta) { a.x += Math.sign(a.x - de.x || 1) * 40; a.y -= 26; }
+    const p = this.s.add.sprite(de.x, de.y, anim).setDepth(505).play(anim);
+    if (tinte !== undefined) p.setTint(tinte);
+    this.mundo.add(p);
+    const l = this.s.add.image(de.x, de.y, "luz").setTint({ p_fuego: 0xc85a1e, p_hielo: 0x3a7ac8, p_dardo: 0x7a40c8, p_saeta: 0xc8a040 }[anim] ?? 0xffffff)
+      .setBlendMode(Phaser.BlendModes.ADD).setScale(0.55).setDepth(504);
+    this.mundo.add(l);
+    const d = Phaser.Math.Distance.Between(de.x, de.y, a.x, a.y);
+    let ux = de.x, uy = de.y;
+    await new Promise<void>((si) => this.s.tweens.addCounter({
+      from: 0, to: 1, duration: Math.max(120, d * 0.95) / this.velocidad,
+      onUpdate: (t) => {
+        const k = t.getValue() ?? 1, x = de.x + (a.x - de.x) * k, y = de.y + (a.y - de.y) * k + Math.sin(k * Math.PI) * curva;
+        p.setPosition(x, y).setRotation(Math.atan2(y - uy, x - ux)); l.setPosition(x, y); ux = x; uy = y;
+      },
+      onComplete: () => si(),
+    }));
+    if (acierta) this.particulas(a.x, a.y, 1, p.tintTopLeft, 8, 80, 300);
+    p.destroy(); l.destroy();
+  }
+
+  // ---------- dados ----------
+  private quitarDados(): void { this.dadosVivos.forEach((d) => d.destroy()); this.dadosVivos = []; }
+
+  private async tirada(e: Tirada): Promise<void> {
+    this.quitarDados();
+    const f = this.f(e.id);
+    const grande = !!e.decisiva;
+    const hoja = grande ? "dadoGrande" : "dado";
+    const paso = grande ? 74 : 38;
+    const n = e.dados.length;
+    const cx = grande ? ANCHO / 2 : Phaser.Math.Clamp(f.sprite.x, 60, ANCHO - 60);
+    const cy = grande ? 190 : Phaser.Math.Clamp(f.cima.y - 22, 62, 260);
+    const capa = this.encima;
+    const cosas: Phaser.GameObjects.GameObject[] = [];
+    if (grande) {
+      const velo = this.s.add.rectangle(0, 0, ANCHO, ALTO, 0x05030a, 0.6).setOrigin(0).setDepth(700);
+      capa.add(velo); cosas.push(velo);
+      const t = texto(this.s, cx, cy - 72, e.nombre, 0xffd76a, "gotica").setOrigin(0.5).setScale(2).setDepth(702);
+      capa.add(t); cosas.push(t);
+    }
+    const base = f.unidad.bando === "heroes" ? 0 : 8;
+    const dados = e.dados.map((_, i) => {
+      const d = this.s.add.image(cx + (i - (n - 1) / 2) * paso, cy - 14, hoja, base).setDepth(701);
+      capa.add(d); cosas.push(d);
+      return d;
+    });
+    this.dadosVivos = cosas;
+    sonido.dado();
+    const vueltas = grande ? 12 : 6;
+    for (let v = 0; v < vueltas; v++) {
+      dados.forEach((d, i) => { d.setFrame(base + ((v + i * 3) % 7)); d.y = cy - Math.abs(Math.sin((v / vueltas) * Math.PI * 1.5)) * (grande ? 26 : 13); });
+      await this.espera(grande ? 60 + v * 6 : 42);
+    }
+    dados.forEach((d, i) => {
+      d.y = cy;
+      const v = e.dados[i], oro = v === 20 && v === e.usado;
+      d.setFrame((oro ? 16 : base) + 7);
+      const t = texto(this.s, d.x + (grande ? 0 : 0), cy + (grande ? 2 : 1), String(v), v === 1 ? 0xff9a8a : 0xfff7e0, "letra").setOrigin(0.5).setScale(grande ? 2 : 1).setDepth(703);
+      capa.add(t); cosas.push(t);
+      if (v !== e.usado || (n > 1 && i > 0 && e.dados[0] === e.dados[1])) { d.setAlpha(0.35); t.setAlpha(0.35); }
+    });
+    const cuenta = e.que === "muerte" ? (e.exito ? "Aguanta" : "Fallo")
+      : `${e.total} contra ${e.contra}: ${e.critico ? "¡crítico!" : PALABRA[e.que][e.exito ? 0 : 1]}`;
+    const r = texto(this.s, cx, cy + (grande ? 52 : 25), cuenta, e.exito ? 0xaef0a0 : 0xffa090).setOrigin(0.5).setScale(grande ? 2 : 1).setDepth(703);
+    capa.add(r); cosas.push(r);
+    const signo = e.mod >= 0 ? "+" : "-";
+    this.pantalla.registrar(`${f.unidad.nombre} · ${e.nombre}: ${e.usado}${e.que === "muerte" ? "" : ` ${signo} ${Math.abs(e.mod)} = ${e.total} contra ${e.contra}`}${e.critico ? " ¡Crítico!" : ""}`);
+    await this.espera(grande ? 900 : e.critico ? 380 : 300);
+    if (grande) this.quitarDados();
+
+    const p = this.pendiente;
+    if (p && e.que === "ataque") { this.pendiente = undefined; await this.lanzar(p.poder, p.de, p.a, e.exito); }
+  }
+
+  // ---------- resultados ----------
+  private async fallo(id: string): Promise<void> {
+    const f = this.f(id);
+    sonido.fallo();
+    this.numero(f.cima.x, f.cima.y + 14, "Falla", 0xc8c0d0);
+    const x = f.sprite.x;
+    if (!f.caida && f.unidad.tam === 1) { await this.mueve(f.sprite, { x: x - f.lado * 8 }, 70); await this.mueve(f.sprite, { x }, 90); }
+    await this.espera(120);
+  }
+
+  private async dano(e: Extract<Evento, { t: "dano" }>, seguido: boolean): Promise<void> {
+    const f = this.f(e.id), { x, y } = f.centro;
+    f.pg = e.pg;
+    const jefe = f.unidad.tam > 1;
+    this.efecto("estrella", x + (jefe ? -20 * f.lado * -1 : 0), y, { escala: e.critico ? 1.5 : 0.9, tinte: e.tipo === "frío" ? 0xa8dcff : e.tipo === "fuerza" ? 0xd8b0ff : undefined });
+    this.destello(x, y, COLOR_DANO[e.tipo] ?? 0xffffff, e.critico ? 1.3 : 0.7);
+    if (f.unidad.bando === "enemigos") this.particulas(x, y, 5, [0xc4aab0, 0x8a7a90, 0xff9a40], e.critico ? 26 : 12, 150, 550, 320);
+    else this.particulas(x, y, 0, [0xd8443c, 0xff8a7a], e.critico ? 22 : 10, 110, 400, 260);
+    this.numero(f.cima.x, f.cima.y + (jefe ? 60 : 16), String(e.cantidad), COLOR_DANO[e.tipo] ?? 0xffffff, e.critico);
+    f.sprite.setTintFill(0xffffff);
+    if (e.critico) { sonido.critico(); this.agita(0.012, 260); this.aviso("¡Crítico!", 0xffd76a); } else { sonido.golpe(); this.agita(0.003, 90); }
+    await this.espera(e.critico ? 150 : 50);     // la imagen se congela un instante
+    f.sprite.clearTint();
+    if (!f.caida) f.pose("dolor");
+    f.colocar();
+    await this.espera(seguido ? 90 : 200);
+    if (!f.caida && !f.muerta) f.quieto();
+  }
+
+  private async cura(id: string, n: number, pg: number): Promise<void> {
+    const f = this.f(id);
+    f.pg = pg;
+    sonido.cura();
+    this.particulas(f.centro.x, f.centro.y, 3, [0x9be38a, 0xd8ffc8], 16, 50, 800, -70);
+    this.destello(f.centro.x, f.centro.y, 0x50b848, 0.8, 500);
+    this.numero(f.cima.x, f.cima.y + 14, `+${n}`, 0xa8f098);
+    f.colocar();
+    await this.espera(320);
+  }
+
+  private async caer(id: string): Promise<void> {
+    const f = this.f(id);
+    sonido.caer();
+    f.limpiar(); f.pose("dolor");
+    await this.espera(200);
+    f.caida = true; f.quieto(); f.colocar();
+    this.particulas(f.sprite.x, f.sprite.y, 2, 0x8a8098, 10, 40, 500, -10);
+    this.pantalla.registrar(`${f.unidad.nombre} cae a 0 de vida.`);
+    await this.espera(350);
+  }
+
+  private async morir(id: string): Promise<void> {
+    const f = this.f(id);
+    f.limpiar();
+    if (f.unidad.tam > 1) return this.muerteDelJefe(f);
+    if (f.unidad.bando === "heroes") { f.pg = 0; f.caida = true; f.sprite.setTint(0x6a6478); f.quieto(); this.numero(f.cima.x, f.cima.y, "Muere", 0xff9a8a); await this.espera(500); f.colocar(); return; }
+    sonido.explosion();
+    this.efecto("explosion", f.centro.x, f.centro.y, { escala: f.unidad.clase === "ascua" ? 0.9 : 0.6 });
+    this.particulas(f.centro.x, f.centro.y, 5, [0xc4aab0, 0x8a7a90, 0x6a5a70], 26, 160, 800, 360);
+    f.destruir();
+    await this.espera(260);
+  }
+
+  private async muerteDelJefe(f: Figura): Promise<void> {
+    f.pose("dolor"); f.sprite.anims.stop();
+    sonido.rugido();
+    for (let i = 0; i < 9; i++) {
+      const x = f.sprite.x + Phaser.Math.Between(-60, 60), y = f.sprite.y - Phaser.Math.Between(10, 160);
+      this.efecto("explosion", x, y, { escala: 0.8 }); this.destello(x, y, 0xff8a3a, 1); this.agita(0.006, 160);
+      if (i % 3 === 0) sonido.explosion();
+      await this.espera(170);
+    }
+    this.s.cameras.main.flash(500, 255, 240, 200);
+    this.particulas(f.sprite.x, f.sprite.y - 70, 5, [0xc4aab0, 0x8a7a90, 0xff9a40], 90, 260, 1400, 380);
+    f.destruir();
+    sonido.explosion();
+    // Sin el jefe, los demás se deshacen solos.
+    for (const x of this.figuras.values()) if (x.unidad.bando === "enemigos" && !x.muerta) { this.particulas(x.centro.x, x.centro.y, 5, 0x8a7a90, 24, 90, 900, 300); x.destruir(); }
+    await this.espera(900);
+  }
+
+  // ---------- momentos grandes ----------
+  aviso(t: string, color: number, sobre?: Figura): void {
+    const p = sobre ? { x: sobre.cima.x, y: sobre.cima.y - 8 } : { x: ANCHO / 2, y: 100 };
+    const a = texto(this.s, p.x, p.y, t, color, "gotica").setOrigin(0.5).setScale(sobre ? 1 : 3).setDepth(710);
+    this.encima.add(a);
+    this.s.tweens.add({ targets: a, scale: sobre ? 1 : 2, duration: 140 / this.velocidad, ease: "Quad.Out" });
+    this.s.tweens.add({ targets: a, alpha: 0, delay: 700 / this.velocidad, duration: 250 / this.velocidad, onComplete: () => a.destroy() });
+  }
+
+  private async anunciar(g: GolpeAnunciado): Promise<void> {
+    const f = this.f(g.de);
+    f.preparada = true; f.quieto();
+    this.anuncio = g;
+    sonido.aviso(); this.agita(0.003, 300);
+    this.aviso(g.nombre, 0xff6a5a);
+    this.pantalla.registrar(`${f.unidad.nombre} prepara ${g.nombre}. Salid de lo rojo o interrumpidlo.`);
+    await this.espera(900);
+  }
+
+  private async golpeAnunciado(g: GolpeAnunciado): Promise<void> {
+    const f = this.f(g.de);
+    this.aviso(g.nombre, 0xffb35a);
+    if (g.tipo === "contundente") {
+      f.pose("prepara"); await this.espera(260);
+      f.pose("aplasta"); sonido.explosion(); this.agita(0.016, 420);
+      this.efecto("onda", f.sprite.x, f.sprite.y, { escala: 1.6 });
+      for (const [i, p] of g.casillas.entries()) {
+        const q = this.centroDe(p);
+        this.s.time.delayedCall((i % 6) * 40 / this.velocidad, () => { if (i % 2 === 0) this.efecto("onda", q.x, q.y, { escala: 0.35 }); this.particulas(q.x, q.y, 5, [0x8a7a90, 0xc4aab0], 5, 130, 600, 380); });
+      }
+    } else {
+      f.pose("prepara"); sonido.rugido();
+      await Promise.all(g.casillas.map(async (p, i) => {
+        if (i % 2) return;
+        const q = this.centroDe(p);
+        await this.espera(i * 25);
+        const b = this.s.add.sprite(q.x + 70, q.y - 230, "p_fuego").setDepth(520).setScale(1.3).setRotation(Math.atan2(230, -70)).play("p_fuego");
+        this.mundo.add(b);
+        await this.mueve(b, { x: q.x, y: q.y }, 280, "Quad.In");
+        b.destroy(); this.efecto("explosion", q.x, q.y - 8, { escala: 0.6 }); this.destello(q.x, q.y, 0xff7a28, 0.6); this.agita(0.004, 100);
+        if (i % 6 === 0) sonido.explosion();
+      }));
+    }
+    await this.espera(350);
+    f.quieto();
+  }
+
+  private async fase(id: string, lava: Casilla[]): Promise<void> {
+    const f = this.f(id);
+    f.limpiar(); f.pose("prepara");
+    sonido.rugido(); this.agita(0.01, 900);
+    await this.espera(300);
+    this.s.cameras.main.flash(350, 255, 150, 60);
+    f.fase2();
+    f.pose("prepara");
+    this.aviso("El suelo se abre", 0xff8a3a);
+    this.pantalla.registrar("La sala arde: no pises las grietas.");
+    for (const l of lava) { this.ponerLava(l); await this.espera(60); }
+    await this.espera(700);
+    f.quieto();
+  }
+  private lavas = new Set<string>();
+  private ponerLava(l: Casilla): void {
+    if (this.lavas.has(clave(l))) return;
+    this.lavas.add(clave(l));
+    const p = this.centroDe(l);
+    const sp = this.s.add.sprite(p.x, p.y, "lava").setDepth(0.5).play({ key: "lava", startFrame: Phaser.Math.Between(0, 3) });
+    const luz = this.s.add.image(p.x, p.y, "luz").setTint(0xa03c14).setBlendMode(Phaser.BlendModes.ADD).setScale(0.45, 0.35).setDepth(0.6);
+    this.mundo.add([sp, luz]);
+    this.efecto("explosion", p.x, p.y - 6, { escala: 0.5 });
+  }
+
+  private async objeto(id: string, casillas: Casilla[]): Promise<void> {
+    const sp = this.objetos.get(id)!;
+    const o = this.c.objetos.find((x) => x.id === id)!;
+    if (o.tipo === "brasero") {
+      sp.anims.stop(); sp.setFrame(4);
+      this.luces.get(id)?.destroy(); this.luces.delete(id);
+      sonido.explosion(); this.agita(0.006, 250);
+      for (const p of casillas) { const q = this.centroDe(p); this.efecto("explosion", q.x, q.y - 8, { escala: 0.6 }); this.destello(q.x, q.y, 0xff7a28, 0.7, 500); }
+      await this.espera(400);
+      return;
+    }
+    const fin = this.centroDe(casillas[casillas.length - 1] ?? o), dir = Math.sign(fin.x - sp.x) || 1;
+    const cae = this.s.add.image(sp.x, sp.y, "columna", 0).setOrigin(0.5, 124 / 132).setDepth(sp.depth + 40);
+    this.mundo.add(cae);
+    sp.setFrame(1);
+    sonido.aviso();
+    const vertical = Math.abs(fin.x - sp.x) < 20;
+    await this.mueve(cae, vertical ? { scaleY: 0.25, y: fin.y } : { angle: 88 * dir }, 420, "Quad.In");
+    sonido.explosion(); this.agita(0.014, 380);
+    for (const p of casillas) { const q = this.centroDe(p); this.particulas(q.x, q.y, 5, [0x8f8aa6, 0xa19cb6], 10, 150, 700, 380); this.particulas(q.x, q.y, 2, 0x8a8098, 4, 40, 700, -10); }
+    void this.mueve(cae, { alpha: 0 }, 400).then(() => cae.destroy());
+    await this.espera(300);
+  }
+
+  /** Golpe conjunto: franjas con los dos héroes en grande y después el impacto. */
+  private async conjunto(e: Extract<Evento, { t: "conjunto" }>): Promise<void> {
+    const a = this.f(e.a), b = this.f(e.b), o = this.f(e.objetivo);
+    sonido.conjunto();
+    const s = this.s, capa = this.encima;
+    const velo = s.add.rectangle(0, 0, ANCHO, ALTO, 0x05030a, 0).setOrigin(0).setDepth(720);
+    const COLOR: Record<string, number> = { guerrera: 0x8a2433, picaro: 0x2f5a44, mago: 0x2f4590, clerigo: 0x8a6a2c };
+    const franja = (y: number, c: number) => s.add.polygon(ANCHO / 2, y, [0, 26, ANCHO, 0, ANCHO, 84, 0, 110], c, 0.95).setDepth(721);
+    const f1 = franja(105, COLOR[a.unidad.clase]), f2 = franja(235, COLOR[b.unidad.clase]);
+    const pose = (u: Figura) => (u.unidad.clase === "mago" || u.unidad.clase === "clerigo" ? 13 : u.unidad.clase === "guerrera" ? 0 : 8);
+    // Recortamos la mitad de arriba del cuerpo y la ampliamos: es el primer plano.
+    const g1 = s.add.image(-200, 110, a.unidad.clase, pose(a)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.45, 0.32);
+    const g2 = s.add.image(ANCHO + 200, 240, b.unidad.clase, pose(b)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.55, 0.32).setFlipX(true);
+    const t = texto(s, ANCHO / 2, 172, e.nombre, 0xffe9a8, "gotica").setOrigin(0.5).setScale(4).setAlpha(0).setDepth(724);
+    capa.add([velo, f1, f2, g1, g2, t]);
+    f1.x -= ANCHO; f2.x += ANCHO;
+    void this.mueve(velo, { fillAlpha: 0.75 }, 150);
+    void this.mueve(f1, { x: ANCHO / 2 }, 220, "Quad.Out"); void this.mueve(f2, { x: ANCHO / 2 }, 220, "Quad.Out");
+    void this.mueve(g1, { x: 190 }, 300, "Quad.Out"); await this.mueve(g2, { x: 450 }, 300, "Quad.Out");
+    void this.mueve(g1, { x: 215 }, 900); void this.mueve(g2, { x: 425 }, 900);
+    void this.mueve(t, { alpha: 1, scale: 3 }, 180, "Back.Out");
+    this.agita(0.006, 200);
+    await this.espera(950);
+    await this.mueve([velo, f1, f2, g1, g2, t], { alpha: 0 }, 160);
+    [velo, f1, f2, g1, g2, t].forEach((x) => x.destroy());
+    this.enConjunto = { a, b, o };
+    // El golpe en sí se ve tras la tirada, junto al daño.
+    a.mirar(o.sprite.x - a.sprite.x); b.mirar(o.sprite.x - b.sprite.x);
+    const xa = a.sprite.x, ya = a.sprite.y, xb = b.sprite.x, yb = b.sprite.y;
+    a.pose("alzar"); b.pose("alzar");
+    const hacia = (f: Figura, d: number) => this.mueve(f.sprite, { x: o.sprite.x - Math.sign(o.sprite.x - f.sprite.x) * (o.unidad.tam > 1 ? 70 : 34), y: o.sprite.y + d }, 200, "Quad.In");
+    await Promise.all([hacia(a, 2), hacia(b, 10)]);
+    a.pose("golpe"); b.pose("golpe");
+    sonido.tajo();
+    this.efecto("tajo", o.centro.x - 20, o.centro.y, { escala: 1.8 }); this.efecto("tajo", o.centro.x + 20, o.centro.y, { escala: 1.8, flip: true });
+    s.cameras.main.flash(180, 255, 250, 230);
+    await this.espera(200);
+    void this.mueve(a.sprite, { x: xa, y: ya }, 260, "Quad.Out"); await this.mueve(b.sprite, { x: xb, y: yb }, 260, "Quad.Out");
+    a.quieto(); b.quieto(); a.colocar(); b.colocar();
+    this.enConjunto = undefined;
+  }
+  private enConjunto?: { a: Figura; b: Figura; o: Figura };
+
+  /** Bandas negras y nombre del jefe al empezar. */
+  async entradaDelJefe(id: string): Promise<void> {
+    const f = this.f(id), s = this.s, capa = this.encima;
+    const b1 = s.add.rectangle(0, -40, ANCHO, 40, 0).setOrigin(0).setDepth(730), b2 = s.add.rectangle(0, ALTO, ANCHO, 60, 0).setOrigin(0).setDepth(730);
+    const t = texto(s, ANCHO / 2, 330, f.unidad.nombre, 0xffd76a, "gotica").setOrigin(0.5).setScale(3).setAlpha(0).setDepth(731);
+    capa.add([b1, b2, t]);
+    void this.mueve(b1, { y: 0 }, 300); await this.mueve(b2, { y: ALTO - 60 }, 300);
+    f.pose("prepara"); sonido.rugido(); this.agita(0.009, 900);
+    s.cameras.main.pan(f.sprite.x, f.sprite.y - 90, 500 / this.velocidad, "Quad.easeOut"); s.cameras.main.zoomTo(1.5, 500 / this.velocidad, "Quad.easeOut");
+    await this.mueve(t, { alpha: 1 }, 400);
+    await this.espera(1000);
+    s.cameras.main.pan(ANCHO / 2, ALTO / 2, 400 / this.velocidad); s.cameras.main.zoomTo(1, 400 / this.velocidad);
+    f.quieto();
+    void this.mueve(t, { alpha: 0 }, 250);
+    void this.mueve(b1, { y: -40 }, 350); await this.mueve(b2, { y: ALTO }, 350);
+    [b1, b2, t].forEach((x) => x.destroy());
+  }
+}

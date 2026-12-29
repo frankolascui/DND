@@ -307,13 +307,14 @@ export const SPRITES: Record<string, DatosSprite> = {
   },
 };
 
-/** De "Pícaro" a "picaro": quita tildes y pasa a minúsculas. */
+/** De "Pícaro" a "mapa-picaro". El prefijo evita chocar con los dibujos del combate, que se llaman "picaro", "mago"... */
 export function claveSprite(nombreClase: string): string {
-  return nombreClase.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  return "mapa-" + nombreClase.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 function pintarPersonajes(escena: Phaser.Scene): void {
-  for (const [clave, datos] of Object.entries(SPRITES)) {
+  for (const [nombre, datos] of Object.entries(SPRITES)) {
+    const clave = claveSprite(nombre);
     const { textura, pincelDe } = lienzo(escena, clave, 3);
     for (let cuadro = 0; cuadro < 3; cuadro++) {
       const p = pincelDe(cuadro);

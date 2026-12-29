@@ -69,6 +69,7 @@ export class EscenaJuego extends Phaser.Scene {
   }
 
   create(): void {
+    this.scale.setGameSize(640, 480);
     crearArte(this); // dibuja todas las texturas (ui/pixelArt.ts)
     const capas = this.crearMapa();
     this.crearJugador();
@@ -288,7 +289,7 @@ export class EscenaJuego extends Phaser.Scene {
 
   // ---------- Los objetos del mundo ----------
   private crearObjetos(): void {
-    const textura = { cofre: "cofre", puerta: "puerta", pnj: "ermitano" };
+    const textura = { cofre: "cofre", puerta: "puerta", pnj: claveSprite("ermitano") };
     for (const objeto of OBJETOS) {
       const x = aPixel(objeto.columna);
       const y = aPixel(objeto.fila);

@@ -1,6 +1,6 @@
 # Guía del juego, paso a paso
 
-Ahora mismo el juego hace esto: creas tu personaje con las reglas de D&D (clase, origen y compra por puntos), y luego exploras un bosque con WASD. Con **E** interactúas con cofres, una puerta y un PNJ. Cada acción es una prueba de habilidad que se resuelve con un d20 animado.
+Al abrir el juego eliges: **la arena de combate** (sección 8, lo más nuevo) o **explorar el mapa**. En el mapa haces esto: creas tu personaje con las reglas de D&D (clase, origen y compra por puntos), y luego exploras un bosque con WASD. Con **E** interactúas con cofres, una puerta y un PNJ. Cada acción es una prueba de habilidad que se resuelve con un d20 animado.
 
 ## 1. Cómo arrancarlo en tu ordenador
 
@@ -307,7 +307,60 @@ Cada personaje tiene 3 cuadros: quieto, paso A y paso B. `anims.create` monta la
 
 El mundo mide 1280×960 y la pantalla 640×480, así que `cameras.main.startFollow(jugador)` hace que la cámara siga al jugador. Los textos de la interfaz, el menú y el dado llevan `setScrollFactor(0)` para quedarse quietos en pantalla.
 
-## 8. Ejercicios para ti (de fácil a difícil)
+## 8. Fase 3: el combate por turnos
+
+### La idea: el motor no sabe que existe una pantalla
+
+```text
+ jugador o IA          MOTOR (reglas)             ANIMADOR (dibujos)
+ "ataco a e1"  ──►  aplicar(combate, acción)  ──►  reproducir(eventos)
+                     cambia los datos y              enseña cada cosa
+                     devuelve QUÉ ha pasado          de una en una
+```
+
+Todo el combate cabe en un objeto de datos (`Combate`). El motor recibe una **acción** (`{ t: "poder", poder: "espada", objetivo: "e1" }`), la comprueba y devuelve una lista de **eventos** (`tirada`, `dano`, `caer`...). La pantalla solo lee esa lista. Ventajas:
+
+- Podemos probar 200 combates en segundos, porque no hay que dibujar nada.
+- El mismo motor servirá en el servidor, que es quien evitará las trampas.
+- Si algo se ve mal, el fallo está en `vista/`. Si un número está mal, está en las reglas. Sabes dónde mirar.
+
+### Los archivos (`src/combate/`)
+
+| Archivo | Qué hace |
+| --- | --- |
+| `tipos.ts` | La forma de los datos. **Empieza a leer por aquí.** |
+| `azar.ts` | Dados con semilla: la misma semilla da siempre las mismas tiradas |
+| `mapa.ts` | Casillas: distancias, a dónde llegas, coberturas, conos |
+| `reglas.ts` | Atacar, dañar, curar, salvaciones, ventaja, Ímpetu |
+| `poderes.ts` | La lista de todo lo que se puede hacer. Un poder es un objeto |
+| `motor.ts` | Los turnos. Sus puertas de entrada son `empezar`, `actor` y `aplicar` |
+| `ia.ts` | Cómo deciden los enemigos (y los héroes con AUTO) |
+| `encuentros.ts` | Fichas y combates: vida, armadura, quién sale y dónde |
+| `vista/` | Lo que se ve: `Animador`, `Figura`, `Hud`, sonidos e imágenes |
+
+`scenes/EscenaCombate.ts` une las piezas.
+
+### Conceptos nuevos
+
+- **Azar con semilla.** `Math.random()` no se puede repetir. `azar.ts` calcula cada número a partir del anterior, así que si guardas la semilla puedes repetir un combate entero para buscar un fallo.
+- **Unión de tipos.** `Accion` es `mover` **o** `poder` **o** `fin`... Dentro de un `switch (acc.t)`, TypeScript sabe qué campos tiene cada caso.
+- **`async` / `await`.** `await this.espera(300)` significa "espera 300 ms y luego sigue". Sin eso, todos los golpes se verían a la vez.
+- **Búsqueda en anchura.** `alcanzables()` empieza en tu casilla y se expande vecina a vecina, como una mancha de tinta, hasta gastar el movimiento. Es uno de los algoritmos más útiles que vas a aprender.
+- **Tests.** `pruebas/combate.test.ts` comprueba el motor. Se lanza con `npm test`. Cada `it("...")` dice qué debería pasar y `expect(...)` lo comprueba.
+
+### Las imágenes
+
+Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `pillow`, `scipy` y `fonttools`): `python3 sprites.py` hace los personajes y `python3 resto.py` lo demás. El resultado está en `src/arte/`, así que no necesitas Python para jugar.
+
+### Ejercicios del combate
+
+1. (Fácil) Cambia la vida del Cascote en `encuentros.ts` y juega la Escaramuza. Después lanza `npm test`.
+2. (Fácil) Crea un tercer combate en `ENCUENTROS`: copia la Escaramuza y pon 6 ascuas. Tiene que salir solo en el menú.
+3. (Media) Añade al Mago un poder nuevo en `poderes.ts`. Copia `escarcha`, cambia `id`, nombre y daño, y ponlo en `POR_CLASE`. Pista: en `Animador.lanzar` se elige qué dibujo usa.
+4. (Media) Escribe un test: "el Mago no puede lanzar Proyectil mágico sin espacios".
+5. (Difícil) En `ia.ts`, haz que las ascuas huyan cuando tengan un héroe pegado.
+
+## 9. Ejercicios para ti (de fácil a difícil)
 
 1. Crea un guerrero y un pícaro y compara qué bono tiene cada uno en "Abrir la cerradura". ¿Por qué es distinto?
 2. Añade un cuarto cofre en `COFRES` con CD 20 y 100 de oro.

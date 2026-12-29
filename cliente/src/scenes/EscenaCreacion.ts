@@ -43,22 +43,24 @@ export class EscenaCreacion extends Phaser.Scene {
   }
 
   create(): void {
+    this.scale.setGameSize(640, 480); // esta escena usa la pantalla antigua
     // Empezamos con el reparto recomendado de la primera clase.
     this.puntuaciones = { ...CLASES[this.indiceClase].recomendado };
     crearArte(this); // las texturas se comparten con la escena de juego
 
     // El personaje en grande (x3), caminando sin moverse del sitio.
     this.add.image(560, 412, "sombra").setScale(3);
-    this.vistaPrevia = this.add.sprite(560, 372, "guerrero", "0").setScale(3);
+    this.vistaPrevia = this.add.sprite(560, 372, claveSprite("guerrero"), "0").setScale(3);
 
     this.add.text(320, 14, "Crea tu personaje", { fontSize: "22px", color: "#ffd84a" }).setOrigin(0.5, 0);
-    this.add.text(320, 452, "W/S: fila · A/D: cambiar · E: empezar", { fontSize: "12px", color: "#bbbbbb" }).setOrigin(0.5, 0);
+    this.add.text(320, 452, "W/S: fila · A/D: cambiar · E: empezar · M: menú", { fontSize: "12px", color: "#bbbbbb" }).setOrigin(0.5, 0);
     this.textoIzquierda = this.add.text(24, 56, "", { fontSize: "14px", color: "#ffffff", lineSpacing: 8 });
     this.textoDerecha = this.add.text(340, 56, "", {
       fontSize: "12px", color: "#dddddd", lineSpacing: 4, wordWrap: { width: 280 },
     });
 
     this.teclas = this.input.keyboard!.addKeys("W,A,S,D,E") as typeof this.teclas;
+    this.input.keyboard!.once("keydown-M", () => this.scene.start("EscenaMenu"));
     this.dibujar();
   }
 
@@ -88,11 +90,6 @@ export class EscenaCreacion extends Phaser.Scene {
       this.indiceClase = ciclo(this.indiceClase, CLASES.length);
       // Al cambiar de clase cargamos su reparto recomendado.
       this.puntuaciones = { ...CLASES[this.indiceClase].recomendado };
-    crearArte(this); // las texturas se comparten con la escena de juego
-
-    // El personaje en grande (x3), caminando sin moverse del sitio.
-    this.add.image(560, 412, "sombra").setScale(3);
-    this.vistaPrevia = this.add.sprite(560, 372, "guerrero", "0").setScale(3);
     } else if (fila === "origen") {
       this.indiceOrigen = ciclo(this.indiceOrigen, ORIGENES.length);
     } else if (fila !== "empezar") {

@@ -14,11 +14,18 @@ cd servidor && npm install && npm run dev   # servidor multijugador (ws://localh
 cd cliente && npm install && npm run dev    # juego (http://localhost:5173)
 ```
 
+Tests del combate: `cd cliente && npm test`.
+
 Sin servidor, el juego funciona en modo solo (así se publica en GitHub Pages).
 
 ## Estructura
 
 - `cliente/`: el juego en el navegador (Phaser 3 + TypeScript + Vite).
+  - `src/combate/`: el combate táctico por turnos (reglas puras, sin pantalla) y `vista/`, que lo dibuja.
+- `arte/`: programas en Python que dibujan las imágenes del combate.
 - `servidor/`: servidor multijugador (Node + Colyseus). Tira los dados y guarda el estado del mundo.
 
-Reglas basadas en el SRD 5.2 de D&D, publicado bajo licencia CC-BY-4.0.
+## Licencias de terceros
+
+- Reglas: This work includes material from the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+- Letras: Jersey 10, Jacquard 12 y Tiny5, con licencia SIL Open Font License 1.1 (textos en `arte/ttf/`).

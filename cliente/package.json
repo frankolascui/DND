@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "vitest run pruebas",
+    "unir": "vite build --mode unico && node unir.mjs"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.18.10",
@@ -14,6 +16,7 @@
   },
   "devDependencies": {
     "typescript": "5.9.3",
-    "vite": "6.4.6"
+    "vite": "6.4.6",
+    "vitest": "^3.2.7"
   }
 }
