@@ -2,12 +2,18 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <title>DND · Prototipo</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DND · Arena de combate</title>
+    <meta name="claude:search" content="Juego de rol de fantasía oscura en pixel art con reglas de D&amp;D. En la campaña creas tu personaje (raza, clase, aspecto, poderes, carácter) y la IA inventa la historia según lo que haces: puedes tocar cualquier cosa o escribir lo que quieras. Combates tácticos por turnos con dado de veinte caras. También hay expediciones y combates sueltos. Se juega en móvil u ordenador." />
     <style>
-      body { margin: 0; background: #111; display: flex; justify-content: center; align-items: center; height: 100vh; }
+      html, body { margin: 0; height: 100%; background: #0c0910; overflow: hidden; }
+      #juego { width: 100%; height: 100dvh; touch-action: none; }
+      #cargando { position: fixed; inset: 0; display: grid; place-items: center; color: #ffd76a; background: #0c0910; font: 18px system-ui, sans-serif; text-align: center; }
     </style>
   </head>
   <body>
+    <div id="juego"></div>
+    <div id="cargando">Cargando…</div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

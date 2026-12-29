@@ -1,0 +1,26 @@
+# Lanza los tests en cada cambio propuesto. Si algo se rompe, GitHub avisa
+# antes de que llegue a main.
+name: Pruebas
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  combate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cliente
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: cliente/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
