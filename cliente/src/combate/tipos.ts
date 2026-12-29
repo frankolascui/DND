@@ -10,10 +10,12 @@ export interface Casilla { x: number; y: number }
 
 export type Bando = "heroes" | "enemigos";
 export type Clase = "guerrera" | "picaro" | "mago" | "clerigo" | "cascote" | "ascua" | "coloso"
-  | "ahogado" | "medusa" | "cangrejo" | "farolero" | "reyCangrejo" | "leviatan";
+  | "ahogado" | "medusa" | "cangrejo" | "farolero" | "reyCangrejo" | "leviatan"
+  | "limo" | "trasgo" | "huargo" | "ronin" | "kitsune" | "oni" | "esqueleto" | "gargola" | "acolito"
+  | "reyLimo" | "shogun" | "dragon";
 export type Atributo = "fue" | "des" | "con" | "int" | "sab" | "car";
 export type TipoDano =
-  | "cortante" | "perforante" | "contundente" | "fuego" | "frío" | "fuerza" | "radiante" | "rayo";
+  | "cortante" | "perforante" | "contundente" | "fuego" | "frío" | "fuerza" | "radiante" | "rayo" | "ácido";
 
 export type NombreEstado =
   | "derribado"    // de cerca te atacan con ventaja; levantarte cuesta medio movimiento
@@ -50,8 +52,16 @@ export type Rasgo =
   | "acierto" | "dano" | "magia" | "critico" | "danoCritico" | "ca" | "pg" | "mov" | "salva" | "resiste"
   | "robo" | "regenera" | "inicio" | "guardia" | "rompe" | "quema" | "hiela" | "sangra" | "rayo"
   | "espinas" | "contragolpe" | "mata" | "rematar" | "primero" | "ultimo" | "cura" | "solo" | "manada" | "gigante"
-  | "herido" | "espacios" | "impetu" | "fortuna" | "ecos" | "suerte" | "frascos" | "usos";
+  | "herido" | "espacios" | "impetu" | "fortuna" | "ecos" | "suerte" | "frascos" | "usos"
+  | "parada" | "devuelve";
 export type Rasgos = Partial<Record<Rasgo, number>>;
+
+/**
+ * RANGO de una habilidad aprendida. Cada vez que evoluciona eliges UNA mejora:
+ * más fuerte, más usos o que te cure. `n` cuenta las evoluciones (0 = común).
+ */
+export type Mejora = "fuerza" | "usos" | "hambre";
+export type Rango = Record<Mejora | "n", number>;
 
 export interface Ataque {
   nombre: string;
@@ -113,7 +123,10 @@ export interface Unidad {
   sangre: number;                        // al llegar a SANGRE_MAX revienta
   ultimoUsado: boolean;                  // ya se salvó una vez de caer
   remato: boolean;                       // ya ganó una acción por matar este turno
-  aura?: string;                         // color de los enemigos de élite
+  aura?: string;                         // color de los enemigos de élite y de los linajes
+  rangos: Record<string, Rango>;         // cuánto ha evolucionado cada habilidad
+  usado: Record<string, number>;         // veces que ha usado cada una en este combate
+  escala?: number;                       // las crías de limo se dibujan más pequeñas
 }
 
 export type TipoObjeto = "columna" | "brasero";
@@ -149,6 +162,8 @@ export interface Combate {
   repite: boolean;                       // la acción en curso puede gastar inspiración
   conjuntos: number;                     // golpes conjuntos hechos (se puede repetir si se llena el Ímpetu)
   danoAHeroes: number;                   // 0.6 en fácil, 1.25 en normal
+  parar?: number;                        // el héroe atacado intenta parar; el número es lo que ayuda el dedo
+  potencia?: { id: string; k: number };  // multiplica el daño y las curas de la habilidad en curso
   anuncio?: GolpeAnunciado;
   ultimaAccion: string[];                // héroes que acaban de caer y pueden actuar
   fin?: Bando;                           // quién ha ganado
@@ -157,7 +172,7 @@ export interface Combate {
 // ---------- Lo que se puede pedir al motor ----------
 export type Accion =
   | { t: "mover"; a: Casilla }
-  | { t: "poder"; poder: string; objetivo?: string; casilla?: Casilla; heroico?: boolean; inspirado?: boolean }
+  | { t: "poder"; poder: string; objetivo?: string; casilla?: Casilla; heroico?: boolean; inspirado?: boolean; parar?: number }
   | { t: "ahora"; aliado: string; objetivo?: string; a?: Casilla }
   | { t: "conjunto"; aliado: string; objetivo: string }
   | { t: "fin" };
@@ -188,6 +203,8 @@ export type Evento =
   | { t: "escudo"; id: string; valor: number }
   | { t: "aparece"; id: string }
   | { t: "aguanta"; id: string }
+  | { t: "parada"; id: string; de: string; exito: boolean }
+  | { t: "absorbe"; id: string; de: string; habilidad: string }
   | { t: "conjunto"; a: string; b: string; objetivo: string; nombre: string }
   | { t: "anuncio"; golpe: GolpeAnunciado }
   | { t: "anuncioFuera"; motivo: "interrumpido" | "lanzado" }

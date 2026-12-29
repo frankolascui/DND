@@ -22,8 +22,8 @@ Sin servidor, el juego funciona en modo solo (así se publica en GitHub Pages).
 
 - `cliente/`: el juego en el navegador (Phaser 3 + TypeScript + Vite).
   - `src/combate/`: el combate táctico por turnos (reglas puras, sin pantalla) y `vista/`, que lo dibuja.
-  - `src/expedicion/`: rutas, talentos, botín, subida de nivel y guardado entre combates.
-- `arte/`: programas en Python que dibujan las imágenes del combate.
+  - `src/expedicion/`: regiones, rutas, linajes, talentos, botín, subida de nivel y guardado entre combates.
+- `arte/`: programas en Python que dibujan las imágenes del combate y del mundo. Al terminar, `ligero.py` reduce su peso.
 - `servidor/`: servidor multijugador (Node + Colyseus). Tira los dados y guarda el estado del mundo.
 
 ## Licencias de terceros

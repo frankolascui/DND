@@ -10,6 +10,7 @@ import {
   atacar, buscar, curar, danar, enPie, ganarImpetu, poner, quitar, rasgo, romperConcentracion, salvar, tiene, vivos,
 } from "./reglas";
 import { habilidad } from "./habilidades";
+import { esenciaDe } from "./esencias";
 import type { Ataque, Casilla, Combate, Evento, GolpeAnunciado, ObjetoEscenario, Unidad } from "./tipos";
 
 export type Grupo = "atacar" | "poderes" | "objeto" | "hablar" | "otras";
@@ -34,6 +35,7 @@ export interface Poder {
   uso?: string;                          // contador de `usos` que gasta
   ataque?: (u: Unidad) => Ataque;        // si tira para atacar (para enseñar el %)
   puede?: (c: Combate, u: Unidad) => boolean;
+  vale?: (u: Unidad, o: Unidad) => boolean; // filtra a quién se puede apuntar
   hacer: (x: Uso) => void;
   valor?: (c: Combate, u: Unidad, o: Unidad) => number; // cuánto rinde, para aconsejar
 }
@@ -160,8 +162,40 @@ function mareaNegra(c: Combate, u: Unidad): GolpeAnunciado {
   for (let y = 0; y < c.alto; y++) for (let x = 0; x < c.ancho; x++) if (!seguras.has(`${x},${y}`)) casillas.push({ x, y });
   return { de: u.id, nombre: "Marea negra", casillas, cd: 15, dano: [7, 6, 0], tipo: "frío", derriba: true };
 }
+/** Rey Limo, fase 1: salta y cae encima del grupo más apretado. */
+const saltoReal = (c: Combate, u: Unidad): GolpeAnunciado => ({ ...aplastar(c, u), nombre: "Salto real", dano: [5, 6, 0], tipo: "contundente" });
+/** Rey Limo, fase 2: escupe ácido sobre cada héroe. Hay que separarse. */
+const lluviaAcida = (c: Combate, u: Unidad): GolpeAnunciado => ({ ...lluvia(c, u), nombre: "Lluvia ácida", tipo: "ácido" });
+/** Shogun, fase 1: una cruz enorme centrada en un héroe. */
+function lunaCreciente(c: Combate, u: Unidad): GolpeAnunciado {
+  const hs = vivos(c, "heroes"), en = (h: Casilla, p: Casilla) => Math.abs(p.y - h.y) <= 1 || Math.abs(p.x - h.x) <= 1;
+  const centro = [...hs].sort((a, b) => hs.filter((h) => en(b, h)).length - hs.filter((h) => en(a, h)).length)[0] ?? u;
+  const casillas: Casilla[] = [];
+  for (let y = 0; y < c.alto; y++) for (let x = 0; x < c.ancho; x++) if (en(centro, { x, y })) casillas.push({ x, y });
+  return { de: u.id, nombre: "Corte de luna", casillas, cd: 14, dano: [5, 6, 2], tipo: "cortante", derriba: false };
+}
+/** Shogun, fase 2: franjas alternas por toda la sala. Siempre hay un hueco a dos pasos. */
+function milCortes(c: Combate, u: Unidad): GolpeAnunciado {
+  const hs = vivos(c, "heroes"), franja = (p: Casilla, k: number) => Math.floor((p.x + p.y + k) / 2) % 2 === 0;
+  const k = [0, 1, 2, 3].sort((a, b) => hs.filter((h) => franja(h, b)).length - hs.filter((h) => franja(h, a)).length)[0], casillas: Casilla[] = [];
+  for (let y = 0; y < c.alto; y++) for (let x = 0; x < c.ancho; x++) if (franja({ x, y }, k)) casillas.push({ x, y });
+  return { de: u.id, nombre: "Mil cortes", casillas, cd: 15, dano: [6, 6, 2], tipo: "cortante", derriba: false };
+}
+/** Dragón, fase 1: un cono de fuego que se abre hacia donde haya más héroes. */
+function aliento(c: Combate, u: Unidad): GolpeAnunciado {
+  const izq = vivos(c, "heroes").filter((h) => h.x < u.x + 1).length * 2 >= vivos(c, "heroes").length, casillas: Casilla[] = [];
+  for (let i = 0; i < 12; i++) for (let y = 0; y < c.alto; y++) { const p = { x: izq ? u.x - 1 - i : u.x + u.tam + i, y }; if (dentro(c, p) && Math.abs(y - (u.y + 1)) <= 1 + i * 0.4) casillas.push(p); }
+  return { de: u.id, nombre: "Aliento negro", casillas, cd: 15, dano: [6, 6, 0], tipo: "fuego", derriba: false };
+}
+/** Dragón, fase 2: pasa volando y arrasa media sala. */
+function vuelo(c: Combate, u: Unidad): GolpeAnunciado {
+  const arriba = vivos(c, "heroes").filter((h) => h.y < c.alto / 2).length * 2 >= vivos(c, "heroes").length, casillas: Casilla[] = [];
+  for (let y = 0; y < c.alto; y++) for (let x = 0; x < c.ancho; x++) if (arriba ? y < 5 : y > 2) casillas.push({ x, y });
+  return { de: u.id, nombre: "Vuelo rasante", casillas, cd: 15, dano: [7, 6, 0], tipo: "fuego", derriba: true };
+}
 const GRANDES: Record<string, ((c: Combate, u: Unidad) => GolpeAnunciado)[]> = {
   coloso: [martillazo, lluvia], reyCangrejo: [pinza, aplastar], leviatan: [rayoAbisal, mareaNegra],
+  reyLimo: [saltoReal, lluviaAcida], shogun: [lunaCreciente, milCortes], dragon: [aliento, vuelo],
 };
 
 const sinEnemigosCerca = (c: Combate, u: Unidad): boolean =>
@@ -370,6 +404,10 @@ export const PODERES: Poder[] = [
     hacer: ({ c, ev, u, objetivo: o }) => { ev.push({ t: "gesto", id: u.id, poder: "palabra", objetivo: o!.id }); curar(c, ev, o!, dados(c.azar, 2, 6) + u.nivel); },
   },
   {
+    id: "velo", nombre: "Velo de zorro", texto: "", grupo: "poderes", coste: "adicional", apunta: "yo", alcance: 0, puede: (_c, u) => !tiene(u, "invisible"),
+    hacer: ({ c, ev, u }) => { ev.push({ t: "gesto", id: u.id, poder: "pasoBrumoso" }); poner(c, ev, u, "invisible", { de: u.id, momento: "fin" }); },
+  },
+  {
     id: "anunciar", nombre: "Preparar golpe", texto: "", grupo: "poderes", coste: "accion", apunta: "yo", alcance: 0,
     puede: (c) => !c.anuncio,
     hacer: ({ c, ev, u }) => {
@@ -379,6 +417,21 @@ export const PODERES: Poder[] = [
   },
 
   // ---------- De todos ----------
+  {
+    id: "absorber", nombre: "Absorber", texto: "Devoras a una criatura débil (menos de un tercio de vida) y aprendes su poder. Prueba de CON, CD 10.", grupo: "otras",
+    coste: "accion", apunta: "enemigo", alcance: 1, vale: absorbible, puede: (c, u) => vivos(c, "enemigos").some((o) => absorbible(u, o)),
+    hacer: ({ c, ev, u, objetivo: o }) => {
+      const mod = u.mods.con + u.competencia, d = dado(c.azar, 20), exito = d === 20 || (d > 1 && d + mod >= CD_ABSORBER), id = esenciaDe(o!.clase)!;
+      ev.push({ t: "gesto", id: u.id, poder: "absorber", objetivo: o!.id });
+      ev.push({ t: "tirada", id: u.id, que: "prueba", dados: [d], usado: d, mod, total: d + mod, contra: CD_ABSORBER, exito, critico: d === 20, pifia: d === 1, nombre: "Absorber", decisiva: true });
+      if (!exito) { ev.push({ t: "fallo", id: o!.id }); return; }
+      ev.push({ t: "absorbe", id: u.id, de: o!.id, habilidad: id });
+      o!.ultimoUsado = true; o!.pgTemp = 0; o!.resiste = []; // ya no puede salvarse ni dividirse
+      danar(c, ev, o!, 9999, "fuerza", { origen: u });
+      u.aprendidos.push(id); u.usos[id] = habilidad(id)!.usos;
+      curar(c, ev, u, 5 + u.nivel);
+    },
+  },
   {
     id: "pocion", nombre: "Poción de curación", texto: "2d4+2 de vida para ti o alguien pegado a ti.", grupo: "objeto",
     coste: "accion", apunta: "aliado", alcance: 1, uso: "pociones",
@@ -441,7 +494,16 @@ export const POR_CLASE: Record<string, string[]> = {
   mago: ["descarga", "escarcha", "proyectil", "manosArdientes", "abrasador", "pasoBrumoso"],
   clerigo: ["maza", "llama", "saeta", "curarHeridas", "palabra", "bendicion", "armaEspiritual", "canalizar"],
 };
-const COMUNES = ["pocion", "escenario", "intimidar", "correr", "destrabarse", "esquivar", "ayudar"];
+const COMUNES = ["absorber", "pocion", "escenario", "intimidar", "correr", "destrabarse", "esquivar", "ayudar"];
+
+/** A quién se puede absorber: criaturas pequeñas, malheridas y que aún no conoces. */
+export const PARTE_ABSORBER = 0.34, ESENCIAS_MAX = 4, CD_ABSORBER = 10;
+export function absorbible(u: Unidad, o: Unidad): boolean {
+  const id = esenciaDe(o.clase);
+  return u.bando === "heroes" && !!id && o.tam === 1 && o.pg <= o.pgMax * PARTE_ABSORBER && !u.aprendidos.includes(id) && u.aprendidos.filter((x) => x.startsWith("e-")).length < ESENCIAS_MAX;
+}
+/** Cada evolución de «fuerza» suma un 40 % al daño y a las curas. */
+export const potencia = (u: Unidad, id: string): number => 1 + 0.4 * (u.rangos[id]?.fuerza ?? 0);
 
 export const poder = (id: string): Poder => {
   const p = PODERES.find((x) => x.id === id) ?? habilidad(id);
@@ -484,7 +546,7 @@ export function objetivos(c: Combate, u: Unidad, p: Poder): { ids: string[]; cas
   switch (p.apunta) {
     case "enemigo":
       return { casillas: [], ids: vivos(c, u.bando === "heroes" || p.id === "traicion" ? "enemigos" : "heroes").filter((o) => o.id !== u.id)
-        .filter((o) => cerca(o) && (alcance <= 2 || cobertura(c, u, o) !== "total")).map((o) => o.id) };
+        .filter((o) => (p.vale?.(u, o) ?? true) && cerca(o) && (alcance <= 2 || cobertura(c, u, o) !== "total")).map((o) => o.id) };
     case "aliado":
       return { casillas: [], ids: c.unidades.filter((o) => {
         if (o.bando !== u.bando || o.muerto || !cerca(o)) return false;
@@ -515,11 +577,14 @@ export function usarPoder(c: Combate, ev: Evento[], u: Unidad, p: Poder, idObjet
   if (p.coste === "accion") u.turno.acciones--; else u.turno.adicional = false;
   if (gastaEspacio(u, p)) { u.espacios[p.espacio! - 1]--; u.turno.espacioUsado = true; }
   if (p.uso) u.usos[p.uso]--;
-  if (u.aprendidos.includes(p.id)) u.usos[p.id]--;
+  const aprendida = u.aprendidos.includes(p.id);
+  if (aprendida) { u.usos[p.id]--; u.usado[p.id] = (u.usado[p.id] ?? 0) + 1; c.potencia = { id: u.id, k: potencia(u, p.id) }; }
   const objetivo = idObjetivo ? buscar(c, idObjetivo) : undefined;
   const objeto = p.apunta === "objeto" && casilla ? objetoEn(c, casilla) : undefined;
   const antes = ev.length;
   p.hacer({ c, ev, u, objetivo, casilla, objeto, heroico, ventaja });
+  c.potencia = undefined;
+  if (aprendida && u.rangos[p.id]?.hambre && enPie(u) && u.pg < u.pgMax && !c.fin) curar(c, ev, u, u.rangos[p.id].hambre * 6);
   // Hacer daño llena el Ímpetu del grupo.
   if (ev.slice(antes).some((e) => e.t === "dano" && buscar(c, e.id).bando === "enemigos")) ganarImpetu(c, ev, u);
   // Atacar o lanzar algo a alguien te descubre.

@@ -7,42 +7,13 @@
 import { dados } from "./azar";
 import { cabe, distancia, separacion } from "./mapa";
 import { atacar, curar, danar, enPie, gastarGuardia, poner, rasgo, salvar, tiene, vivos } from "./reglas";
-import { cdHechizos, empujar, hechizoAtaque, type Poder, type Uso } from "./poderes";
-import type { Ataque, Atributo, Casilla, Combate, TipoDano, Unidad } from "./tipos";
+import { cdHechizos, empujar, hechizoAtaque } from "./poderes";
+import { amigos, area, base, cerca, con, falla, MEDIA, plus, valorArea, type Habilidad } from "./ayudas";
+import { ESENCIAS } from "./esencias";
+import type { Ataque, Casilla, Combate, Unidad } from "./tipos";
 
-export interface Habilidad extends Poder {
-  pide: [Atributo, number];              // atributo mínimo para aprenderla
-  rareza: 1 | 2 | 3 | 4;                 // común, rara, épica, legendaria
-  usos: number;                          // veces por combate
-  icono: number;                         // número en la hoja de iconos
-  prob?: (c: Combate, u: Unidad, o: Unidad) => number;
-}
+export type { Habilidad } from "./ayudas";
 
-const MEDIA = (n: number, caras: number) => n * (caras + 1) / 2;
-const cerca = (c: Combate, o: Unidad, r: number): Unidad[] => vivos(c, "enemigos").filter((e) => e.id === o.id || separacion(e, o) <= r);
-const amigos = (c: Combate): Unidad[] => vivos(c, "heroes");
-/** Dados extra por nivel: las habilidades crecen contigo. */
-const plus = (u: Unidad): number => Math.floor(Math.max(0, u.nivel - 3) / 2);
-const falla = (u: Unidad, o: Unidad, a: Atributo): number => Math.min(1, Math.max(0, (cdHechizos(u) - 1 - o.mods[a]) / 20));
-
-/** Daño en área alrededor de un enemigo: el dado se tira una vez y cada uno se salva o no. */
-function area(x: Uso, id: string, r: number, n: number, caras: number, tipo: TipoDano, atr: Atributo, nombre: string,
-  luego?: (o: Unidad) => void): void {
-  const { c, ev, u, objetivo: o } = x;
-  ev.push({ t: "gesto", id: u.id, poder: id, objetivo: o!.id });
-  const total = dados(c.azar, n, caras) + rasgo(u, "magia");
-  for (const e of cerca(c, o!, r)) {
-    const salva = salvar(c, ev, e, atr, cdHechizos(u), nombre);
-    danar(c, ev, e, salva ? total / 2 : total, tipo, { origen: u });
-    gastarGuardia(c, ev, e, 1);
-    if (!salva && enPie(e)) luego?.(e);
-  }
-}
-const valorArea = (r: number, n: number, caras: number, tipo: TipoDano) => (c: Combate, u: Unidad, o: Unidad): number =>
-  cerca(c, o, r).reduce((t, e) => t + Math.min(e.pg, (MEDIA(n + plus(u), caras) * 0.75) * (e.resiste.includes(tipo) ? 0.5 : 1) * (e.vulnerable.includes(tipo) ? 2 : 1)), 0);
-
-const con = (u: Unidad, cambio: Partial<Ataque>): Ataque => ({ ...u.ataques[0], ...cambio });
-const base = { grupo: "poderes" as const, coste: "accion" as const, apunta: "enemigo" as const };
 
 export const HABILIDADES: Habilidad[] = [
   // ---------- FUERZA ----------
@@ -267,4 +238,4 @@ function quien(c: Combate, u: Unidad, o: Unidad): { u: Unidad; at: Ataque } | un
   return mejor;
 }
 
-export const habilidad = (id: string): Habilidad | undefined => HABILIDADES.find((h) => h.id === id);
+export const habilidad = (id: string): Habilidad | undefined => HABILIDADES.find((h) => h.id === id) ?? ESENCIAS.find((h) => h.id === id);

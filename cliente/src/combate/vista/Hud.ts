@@ -232,6 +232,22 @@ export class Hud {
       this.responder = fin;
     });
   }
+  /** Un golpe va a dar a un héroe: ¿lo intenta parar o lo aguanta? */
+  parar(quien: string, prob: number): Promise<boolean> {
+    return new Promise((si) => {
+      const p = this.plano, V = p.vertical, w = V ? 168 : 170, cx = p.ancho / 2, y = V ? p.panel + 118 : p.vista.y + p.vista.h - 74, h = V ? 62 : 48, cosas: { destroy(): void }[] = [];
+      const pon = <T extends Phaser.GameObjects.GameObject>(o: T): T => { this.capa.add(o); cosas.push(o); return o; };
+      if (V) pon(this.s.add.rectangle(5, p.panel + 5, p.ancho - 10, p.alto - p.panel - 10, 0x15101e).setOrigin(0).setDepth(860));
+      else pon(this.s.add.rectangle(cx - 186, y - 46, 372, h + 54, 0x15101e, 0.92).setOrigin(0).setDepth(860));
+      const t = pon(texto(this.s, cx, y - 26, `¡Golpe a ${quien}!`, ORO).setOrigin(0.5).setDepth(861).setScale(2)); if (t.width > p.ancho - 16) t.setScale(1);
+      const fin = (v: boolean) => { this.responder = undefined; this.s.tweens.killTweensOf(a.fondo); a.destruir(); b.destruir(); cosas.forEach((o) => o.destroy()); si(v); };
+      const a = new Boton(this.s, this.capa, cx - w - 3, y, w, h, `¡Parar! ${Math.round(prob * 100)} %`, { prof: 870, grande: 2, color: ORO, al: () => fin(true) }).estado(false, true);
+      const b = new Boton(this.s, this.capa, cx + 3, y, w, h, "Aguantar", { prof: 870, grande: 2, al: () => fin(false) });
+      if (V) pon(texto(this.s, cx, y + h + 16, "Si lo paras, no te hace daño y pierde guardia.\nSi fallas, duele la mitad más.", 0xc8bcd4).setOrigin(0.5, 0).setCenterAlign().setDepth(861).setScale(p.alto - y - h > 90 ? 2 : 1).setMaxWidth(p.ancho - 24));
+      this.latir(a.fondo);
+      this.responder = fin;
+    });
+  }
   responder?: (v: boolean) => void;
   marcar(i: number): void {
     if (!this.elegibles.length) return;

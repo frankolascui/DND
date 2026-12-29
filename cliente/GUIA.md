@@ -385,13 +385,13 @@ Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `p
 
 ## 9. La expedición
 
-Una partida entera: eliges ruta en un mapa, peleas, subes de nivel, consigues botín y, si caes, vuelves al Faro con perlas para mejorar la siguiente.
+Una partida entera: eliges ruta en un mapa, peleas, subes de nivel, consigues botín y, si caes, vuelves al Bastión con runas para mejorar la siguiente.
 
 ```text
- Faro (dura para siempre)  ──►  Partida (se borra al acabar)  ──►  Combate
- perlas, mejoras, códice        mapa, héroes, ecos, bolsa          montarCombate(...)
+ Bastión (para siempre)    ──►  Partida (se borra al acabar)  ──►  Combate
+ runas, mejoras, códice         mapa, héroes, ecos, bolsa          montarCombate(...)
         ▲                               │      ▲                       │
-        └────────── perlas ─────────────┘      └──── ganar / perder ───┘
+        └────────── runas ──────────────┘      └──── ganar / perder ───┘
 ```
 
 ### Los archivos (`src/expedicion/`)
@@ -401,7 +401,8 @@ Una partida entera: eliges ruta en un mapa, peleas, subes de nivel, consigues bo
 | `heroe.ts` | Un héroe entre combates: atributos, talentos, equipo. `unidadDe` lo convierte en ficha de combate |
 | `talentos.ts` | Unos 50 talentos. Algunos piden atributo, otros son pactos y otros fusiones de dos |
 | `equipo.ts` | Armas, armaduras y amuletos |
-| `travesia.ts` | Crea el mapa de caminos de cada zona |
+| `travesia.ts` | Las seis regiones del mundo y el mapa de caminos de cada una |
+| `linajes.ts` | En qué se convierte un héroe a nivel 5 y a nivel 8 |
 | `sucesos.ts` | Encuentros con texto y tirada de dado |
 | `partida.ts` | Todas las reglas: avanzar, subir, comprar, ganar, perder |
 | `guardado.ts` | Guarda en `localStorage` después de cada cambio |
@@ -416,12 +417,21 @@ Una partida entera: eliges ruta en un mapa, peleas, subes de nivel, consigues bo
 - **Cola de pendientes.** Al ganar puedes tener que repartir puntos, elegir carta y coger un objeto. Se apuntan en `p.pendientes` y la escena los enseña de uno en uno. Si cierras el juego a mitad, al volver sigues donde estabas.
 - **Medir en vez de suponer.** `npx vite-node pruebas/travesias.ts 20 facil consejo` juega 20 expediciones y dice cuántas gana y dónde cae. `npx vite-node pruebas/estres.ts 1 azar` busca fallos con habilidades al azar.
 
+### Parar, absorber y evolucionar
+
+- **Parar.** Cuando un golpe va a darte, un anillo se cierra: tocar a tiempo suma +2 o +5 a tu dado. El dedo ayuda, pero decide la tirada. El motor no sabe nada del anillo: recibe un número en `parar` y ya está. Por eso los tests y AUTO también pueden parar.
+- **Ensayar antes de actuar.** La escena tiene que saber si el golpe acierta antes de preguntarte. Copia el combate con `structuredClone`, prueba la acción en la copia y luego la hace de verdad. Sale lo mismo porque el azar lleva semilla.
+- **Absorber.** A una criatura pequeña con menos de un tercio de vida la puedes devorar y aprender su poder (`combate/esencias.ts`).
+- **Rangos.** `heroe.usado` cuenta cuántas veces usas cada habilidad. A los 3, 7 y 13 usos sube de rango y eliges cómo cambia.
+- **Migrar datos.** Las partidas guardadas con la versión anterior no tenían regiones ni linajes. `guardado.ts` mira el número de versión y les añade lo que falta, para no borrarle la partida a nadie.
+
 ### Ejercicios de la expedición
 
 1. (Fácil) Añade un amuleto en `equipo.ts` copiando otro. Búscalo en el Códice.
 2. (Fácil) Escribe un suceso nuevo en `sucesos.ts` con dos opciones, una con tirada.
 3. (Media) Cambia `RETO.facil` en `partida.ts` y mide con `travesias.ts` cuánto cambia.
 4. (Difícil) Crea una fusión nueva en `talentos.ts` y un test que compruebe que solo sale si tienes las dos cartas.
+5. (Media) Añade un linaje en `linajes.ts` con su forma final. Hay un test que falla si te olvidas de una de las dos.
 
 ## 10. Ejercicios para ti (de fácil a difícil)
 

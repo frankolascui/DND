@@ -10,11 +10,11 @@
 import Phaser from "phaser";
 import { cartasDe, masCartas, sigueValiendo, turnoGastado, type Blanco, type Carta } from "../combate/cartas";
 import { crearCombate, type Dificultad } from "../combate/encuentros";
-import { decidirEnemigo, decidirHeroe, peligro } from "../combate/ia";
+import { conParada, decidirEnemigo, decidirHeroe, peligro } from "../combate/ia";
 import { camino, destinos, misma, ocupa, separacion, unidadEn } from "../combate/mapa";
 import { actor, aplicar, empezar, enUltimaAccion } from "../combate/motor";
 import { objetivos } from "../combate/poderes";
-import { enPie, IMPETU_MAX, tiene, vivos } from "../combate/reglas";
+import { enPie, IMPETU_MAX, probParar, puedeParar, tiene, vivos } from "../combate/reglas";
 import type { Accion, Casilla, Combate, Evento, Unidad } from "../combate/tipos";
 import { Animador } from "../combate/vista/Animador";
 import { cargarArte, RETRATO } from "../combate/vista/arte";
@@ -24,7 +24,7 @@ import { activarSonido, estaMudo, hayMusica, musica, paralaMusica, ponerMusica, 
 import { guardar, leer } from "../combate/vista/ajustes";
 import { guardarFaro, guardarPartida, leerFaro, leerPartida } from "../expedicion/guardado";
 import { combateDe, ganar, perder, type Partida } from "../expedicion/partida";
-import { ZONAS } from "../expedicion/travesia";
+import { region } from "../expedicion/travesia";
 
 /** Qué está haciendo el jugador ahora mismo. */
 type Modo =
@@ -98,7 +98,7 @@ export class EscenaCombate extends Phaser.Scene {
       opciones: () => this.opciones(),
     });
     this.an = new Animador(this, this.c, mundo, encima, { alEvento: (e) => this.alEvento(e) });
-    if (this.partida) this.an.ambiente = ZONAS[this.partida.zona].sala;
+    if (this.partida) this.an.ambiente = region(this.partida.region).sala;
     this.an.montar((u) => new Figura(this, mundo, u));
     this.zonas = this.add.graphics().setDepth(0.8); this.marca = this.add.graphics().setDepth(1.5);
     mundo.add([this.zonas, this.marca]);
@@ -172,7 +172,27 @@ export class EscenaCombate extends Phaser.Scene {
       this.an.velocidad = this.rapido ? 2 : 1;
     }
   }
+  /** Un enemigo golpea a un héroe que aún puede reaccionar: se pregunta si quiere pararlo. */
+  private async golpeEnemigo(a: Extract<Accion, { t: "poder" }>, o: Unidad): Promise<void> {
+    if (!this.an.tocar) { await this.an.reproducir(aplicar(this.c, conParada(this.c, a, 2))); return; }
+    const u = actor(this.c), ensayo = aplicar(structuredClone(this.c), a), k = ensayo.findIndex((e) => e.t === "tirada" && e.que === "ataque" && e.exito);
+    // Solo se pregunta si el golpe va a dar: si falla, no hay nada que parar.
+    if (k < 0) { await this.an.reproducir(aplicar(this.c, a)); return; }
+    this.an.retener = true; await this.an.reproducir(ensayo.slice(0, k + 1)); this.an.retener = false;
+    if (this.cerrada) return;
+    if (!leer("dnd-ayuda-parar")) { guardar("dnd-ayuda-parar", "1"); await this.explicar("¡Para el golpe!", "Un anillo se cierra. Toca justo cuando llegue al dorado: tu dado tendrá más suerte.\n\nCada héroe puede parar una vez por ronda."); }
+    const quiere = await this.hud.parar(o.nombre, probParar(u, o, 2));
+    if (this.cerrada) return;
+    const ayuda = quiere ? await this.an.anillo(o.id) : 0;
+    if (this.cerrada) return;
+    if (!quiere) await this.an.soltar(true);
+    await this.an.reproducir(aplicar(this.c, quiere ? { ...a, parar: ayuda } : a).slice(k + 1), true);
+  }
   private async aplicarUna(a: Accion): Promise<void> {
+    if (a.t === "poder" && a.poder === "golpe" && a.objetivo && actor(this.c).bando === "enemigos") {
+      const o = this.c.unidades.find((x) => x.id === a.objetivo)!;
+      if (puedeParar(o)) return this.golpeEnemigo(a, o);
+    }
     if (a.t === "poder" && this.c.inspiracion > 0 && this.an.tocar && actor(this.c).bando === "heroes") {
       // Ensayamos en una COPIA del combate. Como los dados salen de la semilla, el resultado
       // será el mismo. Si la primera tirada falla, enseñamos hasta ahí y preguntamos.
@@ -202,9 +222,11 @@ export class EscenaCombate extends Phaser.Scene {
     if (vivos(this.c, "enemigos").some((e) => tiene(e, "roto")) && !leer("dnd-ayuda-guardia")) { guardar("dnd-ayuda-guardia", "1"); await this.explicar("¡Guardia rota!", "Cada ataque gasta los escudos azules, aunque falles.\n\nSin escudos brilla: ¡tu próximo acierto es crítico!"); }
     if (enUltimaAccion(this.c) && !leer("dnd-ayuda-ultima")) { guardar("dnd-ayuda-ultima", "1"); await this.explicar("Última acción", "Tu héroe ha caído, pero puede dar un golpe más.\n\nLuego levántalo con otro."); }
     if (this.c.impetu >= IMPETU_MAX && !leer("dnd-ayuda-juntos")) { guardar("dnd-ayuda-juntos", "1"); await this.explicar("¡Juntos!", "Habéis llenado la barra.\n\nDos héroes atacan a la vez y hacen muchísimo daño."); }
+    if (this.puedeAbsorber(u) && !leer("dnd-ayuda-absorber")) { guardar("dnd-ayuda-absorber", "1"); await this.explicar("¡Absorber!", "Ese enemigo está débil.\n\nAbsórbelo y aprenderás su poder para siempre."); }
     if (this.auto) return this.seguir(); // lo ha encendido mientras leía una explicación
     this.ponerModo({ t: "cartas" });
   }
+  private puedeAbsorber(u: Unidad): boolean { return !enUltimaAccion(this.c) && cartasDe(this.c, u).some((k) => k.id === "absorber"); }
   private quienTocaba = "";
 
   /** Hace una lista de acciones seguidas (acercarse y atacar, por ejemplo). */

@@ -63,6 +63,10 @@ export const TALENTOS: Talento[] = [
   t("labia", "Buena estrella", 2, 35, "+40 % de ecos y salen cartas mejores.", { ecos: 40, suerte: 1 }, ["car", 15]),
   t("contragolpe", "Orgullo", 3, 16, "Cuando un enemigo te falla de cerca, le devuelves el golpe.", { contragolpe: 3 }, ["car", 15]),
   t("leyenda", "Leyenda viva", 3, 33, "+2 a acertar, +2 a salvaciones y 2 de Ímpetu inicial.", { acierto: 2, salva: 2, impetu: 2 }, ["car", 17]),
+  // ---------- PARAR GOLPES ----------
+  t("muneca", "Muñeca firme", 1, 63, "+3 para parar golpes.", { parada: 3 }),
+  t("espejo", "Filo espejo", 2, 63, "Al parar, el enemigo recibe 10 de daño.", { devuelve: 10 }, ["des", 14]),
+  t("bastion", "Bastión", 2, 63, "+2 para parar y +1 a la defensa.", { parada: 2, ca: 1 }, ["fue", 14]),
   // ---------- PACTOS: mucho poder con un precio ----------
   t("cristal", "Pacto de cristal", 3, 34, "+7 de daño con todo, pero -10 de vida máxima.", { dano: 7, magia: 7, pg: -10 }),
   t("lastre", "Pacto del ancla", 3, 34, "+4 a la defensa, pero -2 de movimiento.", { ca: 4, mov: -2 }),
@@ -73,6 +77,7 @@ export const TALENTOS: Talento[] = [
   t("desangrador", "Marea roja", 4, 26, "Sangran el doble y recuperas 4 por golpe.", { sangra: 2, robo: 4 }, undefined, ["filoSangrante", "vampiro"]),
   t("verdugo", "Sentencia", 4, 22, "Crítico con 17 o más, y +2d8 en los críticos.", { critico: 2, danoCritico: 2 }, undefined, ["ojoAgudo", "asesino"]),
   t("erizo", "Coral negro", 4, 32, "+8 de espinas y recibes 3 menos de cada golpe.", { espinas: 8, resiste: 3 }, undefined, ["espinas", "curtido"]),
+  t("duelista", "Duelista perfecto", 4, 63, "+4 para parar, devuelves 14 más y +1 a acertar.", { parada: 4, devuelve: 14, acierto: 1 }, undefined, ["muneca", "espejo"]),
   t("colosal", "Rompemareas", 4, 7, "+2 de guardia rota por golpe y +15 al romperla.", { guardia: 2, rompe: 15 }, undefined, ["demoledor", "quebrar"]),
   t("eterno", "No me iré", 4, 12, "Te regeneras 5 más y tienes +25 de vida.", { regenera: 5, pg: 25 }, undefined, ["regenerar", "ultimoAliento"]),
   t("capitan", "Voz de la tormenta", 4, 33, "3 más de Ímpetu inicial, +3 de daño y +1 de movimiento.", { impetu: 3, dano: 3, magia: 3, mov: 1 }, undefined, ["arenga", "manada"]),

@@ -20,6 +20,18 @@ const MEDIDAS: Record<string, Medidas> = {
   medusa: { pieX: 36, pieY: 80, ancho: 72, alto: 84, miraDerecha: true, cabeza: 66 },
   cangrejo: { pieX: 60, pieY: 79, ancho: 132, alto: 88, miraDerecha: true, cabeza: 46 },
   farolero: { pieX: 62, pieY: 117, ancho: 132, alto: 124, miraDerecha: true, cabeza: 88 },
+  limo: { pieX: 52, pieY: 86, ancho: 104, alto: 96, miraDerecha: true, cabeza: 48 },
+  trasgo: { pieX: 58, pieY: 95, ancho: 120, alto: 104, miraDerecha: true, cabeza: 68 },
+  huargo: { pieX: 72, pieY: 87, ancho: 148, alto: 96, miraDerecha: true, cabeza: 64 },
+  ronin: { pieX: 60, pieY: 105, ancho: 140, alto: 116, miraDerecha: true, cabeza: 80 },
+  kitsune: { pieX: 64, pieY: 105, ancho: 128, alto: 120, miraDerecha: true, cabeza: 76 },
+  oni: { pieX: 72, pieY: 132, ancho: 176, alto: 140, miraDerecha: true, cabeza: 102 },
+  esqueleto: { pieX: 62, pieY: 104, ancho: 136, alto: 112, miraDerecha: true, cabeza: 86 },
+  gargola: { pieX: 76, pieY: 123, ancho: 156, alto: 136, miraDerecha: true, cabeza: 90 },
+  acolito: { pieX: 60, pieY: 112, ancho: 128, alto: 122, miraDerecha: true, cabeza: 94 },
+  reyLimo: { pieX: 145, pieY: 221, ancho: 290, alto: 232, miraDerecha: false, cabeza: 180 },
+  shogun: { pieX: 145, pieY: 223, ancho: 290, alto: 232, miraDerecha: false, cabeza: 190 },
+  dragon: { pieX: 145, pieY: 222, ancho: 290, alto: 232, miraDerecha: false, cabeza: 186 },
   reyCangrejo: { pieX: 146, pieY: 222, ancho: 290, alto: 232, miraDerecha: false, cabeza: 170 },
   leviatan: { pieX: 146, pieY: 222, ancho: 290, alto: 232, miraDerecha: false, cabeza: 176 },
 };
@@ -38,7 +50,7 @@ export class Figura {
   private barra: Phaser.GameObjects.Graphics;
   private iconos: Phaser.GameObjects.Image[] = [];
   private estados = new Set<string>();
-  private halo?: Phaser.GameObjects.Image;   // resplandor de los enemigos de élite
+  private halo?: Phaser.GameObjects.Image;   // resplandor de los enemigos de élite y de los héroes con linaje
   escudo = 0; sangre = 0;
   private m: Medidas;
   private hoja: string;
@@ -53,15 +65,16 @@ export class Figura {
     this.id = u.id; this.unidad = u; this.pg = u.pg; this.guardia = u.guardiaMax; this.hoja = u.clase; this.m = MEDIDAS[u.clase];
     this.casilla = { x: u.x, y: u.y };
     const p = this.punto(u);
-    const r = u.tam > 1 ? 118 : u.clase === "ascua" || u.clase === "medusa" ? 20 : u.clase === "cangrejo" ? 52 : 36;
-    this.sombra = s.add.ellipse(p.x, p.y, r, r * 0.3, 0x08060c, 0.55);
-    this.sprite = s.add.sprite(p.x, p.y, u.clase, 0);
+    const r = u.tam > 1 ? 118 : u.clase === "ascua" || u.clase === "medusa" ? 20 : ["cangrejo", "huargo"].includes(u.clase) ? 52 : u.clase === "oni" || u.clase === "gargola" ? 46 : 36, k = u.escala ?? 1;
+    this.sombra = s.add.ellipse(p.x, p.y, r * k, r * k * 0.3, 0x08060c, 0.55);
+    this.sprite = s.add.sprite(p.x, p.y, u.clase, 0).setScale(k);
+    if (k !== 1) this.m = { ...this.m, cabeza: this.m.cabeza * k };
     this.barra = s.add.graphics();
     capa.add([this.sombra, this.sprite, this.barra]);
     if (u.aura) {
-      this.halo = s.add.image(p.x, p.y, "luz").setTint(Phaser.Display.Color.HexStringToColor(u.aura).color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.75, 0.9).setAlpha(0.8);
-      capa.add(this.halo); this.sprite.setScale(1.18);
-      s.tweens.add({ targets: this.halo, alpha: 0.4, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+      this.halo = s.add.image(p.x, p.y, "luz").setTint(Phaser.Display.Color.HexStringToColor(u.aura).color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.75, 0.9).setAlpha(u.bando === "heroes" ? 0.5 : 0.8);
+      capa.add(this.halo); if (u.bando === "enemigos") this.sprite.setScale(k * 1.18);
+      s.tweens.add({ targets: this.halo, alpha: u.bando === "heroes" ? 0.22 : 0.4, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
     }
     this.mirar(u.bando === "heroes" ? 1 : -1);
     this.quieto(true);

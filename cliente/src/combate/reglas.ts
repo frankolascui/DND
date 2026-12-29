@@ -7,6 +7,30 @@ import { dado, dados } from "./azar";
 import { cobertura, separacion } from "./mapa";
 import type { Ataque, Atributo, Casilla, Combate, Evento, NombreEstado, Rasgo, TipoDano, Unidad } from "./tipos";
 
+/** Todo héroe puede PARAR un golpe por ronda. Gasta su reacción, como en D&D. */
+export const puedeParar = (o: Unidad): boolean => o.bando === "heroes" && o.reaccion && o.pg > 0 && !["derribado", "congelado", "cegado"].some((e) => tiene(o, e as NombreEstado));
+export const bonoParar = (o: Unidad): number => Math.max(o.mods.fue, o.mods.des) + o.competencia + rasgo(o, "parada");
+export const cdParar = (a: Unidad): number => 13 + Math.floor(a.nivel / 2) + (a.tam > 1 ? 2 : 0);
+/** Probabilidad de parar con `ayuda` (de 0 a 5, según lo bien que toques). */
+export const probParar = (a: Unidad, o: Unidad, ayuda = 0): number => Math.min(0.95, Math.max(0.05, (21 - cdParar(a) + bonoParar(o) + ayuda) / 20));
+/** Si la parada falla, el golpe duele más: esa es la apuesta. */
+export const FALLO_PARAR = 1.5;
+
+/** Devuelve true si el golpe queda parado. */
+function parar(c: Combate, ev: Evento[], a: Unidad, o: Unidad, ayuda: number): boolean {
+  o.reaccion = false;
+  const d = dado(c.azar, 20), mod = bonoParar(o) + Math.min(5, Math.max(0, Math.round(ayuda))), cd = cdParar(a);
+  const exito = d === 20 || (d > 1 && d + mod >= cd);
+  ev.push({ t: "tirada", id: o.id, que: "prueba", dados: [d], usado: d, mod, total: d + mod, contra: cd, exito, critico: d === 20, pifia: d === 1, nombre: "Parada", decisiva: true });
+  ev.push({ t: "parada", id: o.id, de: a.id, exito });
+  if (!exito) return false;
+  ganarImpetu(c, ev, o);
+  // El atacante queda descolocado: pierde guardia o, si no tiene, deja un hueco.
+  if (a.guardiaMax) gastarGuardia(c, ev, a, d === 20 ? 4 : 2); else poner(c, ev, a, "iluminado", { de: a.id, momento: "fin" });
+  if (rasgo(o, "devuelve") && enPie(a)) danar(c, ev, a, rasgo(o, "devuelve"), "fuerza", { origen: o });
+  return true;
+}
+
 export const IMPETU_MAX = 6;
 export const COSTE = { heroico: 2, ahora: 3, conjunto: 6 };
 
@@ -18,7 +42,7 @@ export const buscar = (c: Combate, id: string): Unidad => {
 export const SANGRE_MAX = 6;
 /** Cuánto tiene de un rasgo. Si no lo tiene, 0. */
 export const rasgo = (u: Unidad, r: Rasgo): number => u.rasgos[r] ?? 0;
-export const inmuneLava = (u: Unidad): boolean => u.tam > 1 || u.clase === "ascua" || u.clase === "medusa";
+export const inmuneLava = (u: Unidad): boolean => u.tam > 1 || ["ascua", "medusa", "gargola"].includes(u.clase);
 export const enPie = (u: Unidad): boolean => !u.muerto && u.pg > 0;
 export const tiene = (u: Unidad, e: NombreEstado): boolean => u.estados.some((x) => x.nombre === e);
 export const vivos = (c: Combate, bando: Unidad["bando"]): Unidad[] =>
@@ -125,7 +149,7 @@ export interface OpcionesDano { critico?: boolean; origen?: Unidad }
 
 export function danar(c: Combate, ev: Evento[], o: Unidad, cantidad: number, tipo: TipoDano, op: OpcionesDano = {}): number {
   if (o.muerto || c.fin) return 0;
-  let n = Math.max(0, Math.floor(cantidad));
+  let n = Math.max(0, Math.floor(cantidad * (op.origen && c.potencia?.id === op.origen.id ? c.potencia.k : 1)));
   if (n > 0 && rasgo(o, "resiste")) n = Math.max(1, n - rasgo(o, "resiste"));
   if (o.bando === "heroes" && c.danoAHeroes !== 1 && n > 0) n = Math.max(1, Math.round(n * c.danoAHeroes));
   if (o.resiste.includes(tipo)) n = Math.floor(n / 2);
@@ -235,7 +259,7 @@ function morir(c: Combate, ev: Evento[], u: Unidad): void {
 
 export function curar(c: Combate, ev: Evento[], u: Unidad, cuanto: number, de?: Unidad): void {
   if (u.muerto) return;
-  const n = Math.max(1, Math.round(cuanto + (de ? rasgo(de, "cura") : 0)));
+  const n = Math.max(1, Math.round((cuanto + (de ? rasgo(de, "cura") : 0)) * (c.potencia && (de ?? u).id === c.potencia.id ? c.potencia.k : 1)));
   const caido = u.pg <= 0;
   const sube = Math.min(n, u.pgMax - u.pg);
   u.pg += sube;
@@ -255,7 +279,7 @@ function cambiarFase(c: Combate, ev: Evento[], u: Unidad): void {
   u.estados = [];
   u.mov += 1;
   const lava: Casilla[] = [];
-  if (u.clase !== "coloso") { u.guardia = u.guardiaMax; ev.push({ t: "fase", id: u.id, fase: 2, lava }); return; } // el motor trae refuerzos
+  if (u.clase !== "coloso" && u.clase !== "dragon") { u.guardia = u.guardiaMax; ev.push({ t: "fase", id: u.id, fase: 2, lava }); return; } // el motor trae refuerzos
   for (let intentos = 0; lava.length < 7 && intentos < 200; intentos++) {
     const p = { x: dado(c.azar, c.ancho - 2), y: dado(c.azar, c.alto) - 1 };
     const libre = !c.unidades.some((v) => !v.muerto && v.x <= p.x && p.x < v.x + v.tam && v.y <= p.y && p.y < v.y + v.tam);
@@ -327,6 +351,12 @@ export function atacar(c: Combate, ev: Evento[], a: Unidad, o: Unidad, at: Ataqu
     }
     return { acierto: false, critico: false, dano: 0 }; }
 
+  let castigo = 1;
+  if (c.parar !== undefined && a.bando === "enemigos" && puedeParar(o)) {
+    if (parar(c, ev, a, o, c.parar)) return { acierto: false, critico: false, dano: 0 };
+    castigo = FALLO_PARAR;
+  }
+
   // Golpear de cerca a alguien inconsciente es crítico automático.
   const golpeCritico = critico || roto || (o.pg <= 0 && separacion(a, o) <= 1);
   const heroico = !!op.heroico && !golpeCritico && c.impetu >= COSTE.heroico;
@@ -351,7 +381,7 @@ export function atacar(c: Combate, ev: Evento[], a: Unidad, o: Unidad, at: Ataqu
       ev.push({ t: "texto", texto: "Ataque furtivo." });
     }
   }
-  dano *= op.multiplica ?? 1;
+  dano *= (op.multiplica ?? 1) * castigo;
   const hecho = danar(c, ev, o, dano, at.tipo, { critico: golpeCritico, origen: a });
   if (roto && enPie(o)) quitar(ev, o, "roto");
   if (golpeCritico) interrumpir(c, ev, o);

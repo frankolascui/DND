@@ -64,12 +64,63 @@ export const FICHAS: Record<Clase, Ficha> = {
     ataques: [at("Luz fría", 5, [1, 8, 2], "frío", 9, { distancia: true })], resiste: ["frío"], vulnerable: ["fuego"],
   },
   reyCangrejo: {
-    nombre: "Rompequillas", clase: "reyCangrejo", guardia: 6, tam: 3, pg: 150, ca: 14, mov: 4, mods: mods(5, -1, 5, -3, 1, -2), salva: ["fue", "con"],
+    nombre: "Rompequillas", clase: "reyCangrejo", guardia: 6, tam: 3, pg: 158, ca: 14, mov: 4, mods: mods(5, -1, 5, -3, 1, -2), salva: ["fue", "con"],
     ataques: [at("Pinzazo", 6, [2, 6, 4], "cortante", 2)], vulnerable: ["rayo"], competencia: 3,
   },
   leviatan: {
     nombre: "Leviatán", clase: "leviatan", guardia: 8, tam: 3, pg: 190, ca: 16, mov: 4, mods: mods(5, 1, 5, 0, 3, 2), salva: ["con", "sab"],
     ataques: [at("Mordisco", 8, [2, 10, 5], "perforante", 2)], resiste: ["frío"], vulnerable: ["fuego"], competencia: 4,
+  },
+  // ---------- Bosque ----------
+  limo: {
+    nombre: "Limo", clase: "limo", pg: 17, ca: 10, mov: 4, mods: mods(1, -1, 3, -4, 0, -3), salva: ["con"],
+    ataques: [at("Chapuzón", 4, [1, 8, 1], "ácido")], resiste: ["perforante"], vulnerable: ["frío"],
+  },
+  trasgo: {
+    nombre: "Trasgo", clase: "trasgo", pg: 13, ca: 13, mov: 6, mods: mods(-1, 3, 0, 0, 0, -1), salva: ["des"],
+    ataques: [at("Flecha torcida", 4, [1, 6, 2], "perforante", 8, { distancia: true })], vulnerable: ["fuego"],
+  },
+  huargo: {
+    nombre: "Huargo", clase: "huargo", guardia: 2, pg: 22, ca: 13, mov: 8, mods: mods(3, 2, 2, -3, 1, -2), salva: ["des"],
+    ataques: [at("Dentellada", 5, [1, 8, 2], "perforante")], rasgos: { manada: 2 },
+  },
+  reyLimo: {
+    nombre: "Rey Limo", clase: "reyLimo", guardia: 6, tam: 3, pg: 126, ca: 12, mov: 4, mods: mods(4, -1, 6, -2, 1, 2), salva: ["fue", "con"],
+    ataques: [at("Golpetazo", 6, [2, 6, 4], "ácido", 2)], resiste: ["perforante"], vulnerable: ["frío"], competencia: 3,
+  },
+  // ---------- Tierra de la Luna Roja ----------
+  ronin: {
+    nombre: "Ronin", clase: "ronin", guardia: 4, pg: 22, ca: 14, mov: 6, mods: mods(2, 3, 2, 0, 1, 1), salva: ["des"],
+    ataques: [at("Katana", 5, [1, 10, 2], "cortante")], rasgos: { contragolpe: 1 },
+  },
+  kitsune: {
+    nombre: "Kitsune", clase: "kitsune", pg: 15, ca: 13, mov: 6, mods: mods(-1, 3, 1, 2, 2, 3), salva: ["sab"],
+    ataques: [at("Fuego fatuo", 5, [1, 8, 1], "fuego", 9, { distancia: true })], resiste: ["fuego"], vulnerable: ["radiante"],
+  },
+  oni: {
+    nombre: "Oni", clase: "oni", guardia: 4, pg: 30, ca: 13, mov: 5, mods: mods(4, 0, 3, -1, 0, 1), salva: ["fue"],
+    ataques: [at("Kanabo", 5, [1, 12, 3], "contundente")], vulnerable: ["radiante"],
+  },
+  shogun: {
+    nombre: "Shogun Oni", clase: "shogun", guardia: 7, tam: 3, pg: 152, ca: 15, mov: 5, mods: mods(5, 2, 4, 1, 2, 4), salva: ["fue", "sab"],
+    ataques: [at("Nodachi", 7, [2, 8, 5], "cortante", 2)], vulnerable: ["radiante"], competencia: 3,
+  },
+  // ---------- Ciudadela del Dragón ----------
+  esqueleto: {
+    nombre: "Esqueleto", clase: "esqueleto", guardia: 3, pg: 19, ca: 14, mov: 5, mods: mods(2, 1, 2, -2, 0, -2), salva: [],
+    ataques: [at("Espada vieja", 4, [1, 8, 2], "cortante")], rasgos: { ultimo: 1 }, resiste: ["perforante"], vulnerable: ["contundente", "radiante"],
+  },
+  gargola: {
+    nombre: "Gárgola", clase: "gargola", guardia: 4, pg: 25, ca: 15, mov: 7, mods: mods(3, 1, 3, -2, 0, -2), salva: ["con"],
+    ataques: [at("Garras", 5, [1, 10, 2], "cortante")], resiste: ["cortante"], vulnerable: ["contundente"],
+  },
+  acolito: {
+    nombre: "Acólito", clase: "acolito", guardia: 1, pg: 19, ca: 13, mov: 5, mods: mods(0, 1, 1, 3, 2, 2), salva: ["int"],
+    ataques: [at("Llama negra", 5, [1, 8, 2], "fuerza", 9, { distancia: true })], vulnerable: ["radiante"],
+  },
+  dragon: {
+    nombre: "Dragón de Ébano", clase: "dragon", guardia: 8, tam: 3, pg: 188, ca: 16, mov: 5, mods: mods(6, 1, 5, 2, 3, 4), salva: ["con", "des"],
+    ataques: [at("Mordisco", 8, [2, 10, 5], "perforante", 2)], resiste: ["fuego"], vulnerable: ["frío"], competencia: 4,
   },
 };
 
@@ -77,9 +128,9 @@ export function crearUnidad(clase: Clase, id: string, x: number, y: number, nume
   const f = FICHAS[clase];
   const heroe = ["guerrera", "picaro", "mago", "clerigo"].includes(clase);
   return {
-    tam: 1, pgTemp: 0, competencia: 2, resiste: [], vulnerable: [], estados: [], reaccion: true, iniciativa: 0, impetuEnRonda: 0,
-    guardia: 0, guardiaMax: f.guardia ?? 0, nivel: 3, golpes: 1, rasgos: {}, aprendidos: [], sangre: 0, ultimoUsado: false, remato: false, muerto: false, ultimaAccionUsada: false, pierdeAccion: false, fase: 1, turnosJugados: 0,
-    ...f,
+    tam: 1, pgTemp: 0, competencia: 2, estados: [], reaccion: true, iniciativa: 0, impetuEnRonda: 0,
+    guardia: 0, guardiaMax: f.guardia ?? 0, nivel: 3, golpes: 1, aprendidos: [], rangos: {}, usado: {}, sangre: 0, ultimoUsado: false, remato: false, muerto: false, ultimaAccionUsada: false, pierdeAccion: false, fase: 1, turnosJugados: 0,
+    ...f, rasgos: { ...(f.rasgos ?? {}) }, resiste: [...(f.resiste ?? [])], vulnerable: [...(f.vulnerable ?? [])],
     id, x, y, pgMax: f.pg, bando: heroe ? "heroes" : "enemigos",
     nombre: numero ? `${f.nombre} ${numero}` : f.nombre,
     // Copias: si no, dos unidades compartirían la misma lista.

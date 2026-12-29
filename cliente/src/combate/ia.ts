@@ -5,9 +5,9 @@
 // preguntar hasta que la respuesta es { t: "fin" }.
 // ============================================================
 import { alcanzables, cabe, clave, cobertura, cono, destinos, misma, ocupa, separacion, unidadEn } from "./mapa";
-import { impedimento, objetivos, poder, poderesDe } from "./poderes";
-import { balance, COSTE, enPie, IMPETU_MAX, inmuneLava, probabilidad, signo, tiene, vivos } from "./reglas";
-import { enUltimaAccion, objetivosAhora, parejas } from "./motor";
+import { impedimento, objetivos, poder, poderesDe, potencia } from "./poderes";
+import { balance, COSTE, enPie, IMPETU_MAX, inmuneLava, probabilidad, probParar, puedeParar, signo, tiene, vivos } from "./reglas";
+import { actor, enUltimaAccion, objetivosAhora, parejas } from "./motor";
 import type { Accion, Casilla, Combate, Unidad } from "./tipos";
 
 const FIN: Accion = { t: "fin" };
@@ -40,14 +40,21 @@ function pasosHasta(c: Combate, u: Unidad, o: Unidad, alcance: number): Map<stri
 
 export function decidirEnemigo(c: Combate, u: Unidad): Accion {
   const heroes = vivos(c, "heroes");
-  if (!heroes.length || u.turno.acciones < 1) return FIN;
-  if (tiene(u, "encantado")) return traidor(c, u);
+  if (!heroes.length || (u.turno.acciones < 1 && u.clase !== "kitsune")) return FIN;
+  if (tiene(u, "encantado")) return u.turno.acciones < 1 ? FIN : traidor(c, u);
   switch (u.clase) {
-    case "ascua": case "medusa": return ascua(c, u, heroes);
-    case "farolero": return farolero(c, u, heroes);
-    case "coloso": case "reyCangrejo": case "leviatan": return coloso(c, u, heroes);
+    case "kitsune": if (u.turnosJugados % 2 === 0 && u.turno.adicional && !tiene(u, "invisible") && u.turno.acciones < 1) return { t: "poder", poder: "velo" }; return u.turno.acciones < 1 ? FIN : ascua(c, u, heroes);
+    case "ascua": case "medusa": case "trasgo": return ascua(c, u, heroes);
+    case "farolero": case "acolito": return farolero(c, u, heroes);
+    case "coloso": case "reyCangrejo": case "leviatan": case "reyLimo": case "shogun": case "dragon": return coloso(c, u, heroes);
     default: return cascote(c, u, heroes);
   }
+}
+
+/** Un héroe automático (o un bot) para los golpes de media: ni perfecto ni tarde. */
+export function conParada(c: Combate, a: Accion, ayuda = 2): Accion {
+  const o = a.t === "poder" && a.objetivo ? c.unidades.find((x) => x.id === a.objetivo) : undefined, u = actor(c);
+  return a.t === "poder" && a.poder === "golpe" && o && puedeParar(o) && probParar(u, o, ayuda) >= 0.4 ? { ...a, parar: ayuda } : a;
 }
 
 /** Encantado: ataca al compañero que tenga más cerca. */
@@ -191,7 +198,7 @@ function mejorAtaque(c: Combate, u: Unidad, malos: Unidad[]): Accion | undefined
     if (p.valor) {
       if (p.apunta !== "enemigo" || impedimento(c, u, p)) continue;
       for (const id of objetivos(c, u, p).ids) {
-        const n = p.valor(c, u, malos.find((m) => m.id === id)!);
+        const n = p.valor(c, u, malos.find((m) => m.id === id)!) * potencia(u, p.id);
         if (n > max) { max = n; mejor = { t: "poder", poder: p.id, objetivo: id }; }
       }
       continue;
@@ -205,7 +212,7 @@ function mejorAtaque(c: Combate, u: Unidad, malos: Unidad[]): Accion | undefined
       }
       continue;
     }
-    if (p.apunta !== "enemigo" || ["empujar", "intimidar"].includes(p.id) || impedimento(c, u, p)) continue;
+    if (p.apunta !== "enemigo" || ["empujar", "intimidar", "absorber"].includes(p.id) || impedimento(c, u, p)) continue;
     for (const id of objetivos(c, u, p).ids) {
       const o = malos.find((m) => m.id === id)!;
       const at = p.ataque?.(u);

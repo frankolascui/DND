@@ -1,6 +1,6 @@
 // Un jugador de mentira que recorre expediciones enteras. Lo usan las pruebas y travesias.ts
 import { cartasDe, sigueValiendo, turnoGastado } from "../src/combate/cartas";
-import { decidirEnemigo } from "../src/combate/ia";
+import { conParada, decidirEnemigo } from "../src/combate/ia";
 import { actor, aplicar, empezar } from "../src/combate/motor";
 import { enPie } from "../src/combate/reglas";
 import type { Combate } from "../src/combate/tipos";
@@ -10,12 +10,13 @@ import { vidaMax } from "../src/expedicion/heroe";
 
 /** Rondas que dura cada tipo de combate, para vigilar que no se hagan largos. */
 export const rondas: Record<string, number[]> = {};
+const PARAR = process.env.PARAR !== "no";
 export function pelear(c: Combate, modo: string): void {
   empezar(c);
   let n = 0;
   while (!c.fin && n++ < 3000) {
     const u = actor(c);
-    if (u.bando === "enemigos") { aplicar(c, decidirEnemigo(c, u)); continue; }
+    if (u.bando === "enemigos") { const a = decidirEnemigo(c, u); aplicar(c, PARAR && (modo !== "azar" || Math.random() < 0.5) ? conParada(c, a, modo === "azar" ? 0 : 2) : a); continue; }
     const cs = cartasDe(c, u);
     if (!cs.length || turnoGastado(c, u)) { aplicar(c, { t: "fin" }); continue; }
     const k = modo === "azar" ? cs[Math.floor(Math.random() * cs.length)] : cs[0];
@@ -28,12 +29,18 @@ export function pelear(c: Combate, modo: string): void {
   }
   if (!c.fin) throw new Error("Combate sin fin");
 }
+/** Para medir una región concreta: REGION=bosque,luna,ciudadela */
+const REGION = (process.env.REGION ?? "").split(",");
 /** Resuelve subidas, cartas y objetos con lo recomendado (o al azar). */
 export function gestionar(p: P.Partida, f: P.Faro, modo: string): void {
   const r = <T,>(xs: T[]) => xs[Math.floor(Math.random() * xs.length)];
   while (p.pendientes.length) {
     const x = p.pendientes[0];
     if (x.t === "objeto") { const id = modo === "azar" ? r(x.opciones) : [...x.opciones].sort((a, b) => P.precioVenta(b) - P.precioVenta(a))[0]; P.cogerObjeto(p, f, id, P.heroeRecomendado(p, id)); continue; }
+    if (x.t === "region") { P.elegirRegion(p, REGION[p.zona] || r(P.destinosRegion(p)).id); continue; }
+    if (x.t === "esencia") { P.darEsencia(p, f, r(p.heroes)); continue; }
+    if (x.t === "evolucion") { const e = P.evolucionesDe(x.id); P.evolucionar(p, (modo === "azar" ? r(e) : e[0]).id); continue; }
+    if (x.t === "linaje") { P.elegirLinaje(p, f, modo === "azar" ? r(x.opciones) : P.linajeRecomendado(P.heroe(p, x.heroe), x.opciones)); continue; }
     const h = x.t === "subir" ? P.heroe(p, x.heroe) : p.heroes[Math.floor(Math.random() * p.heroes.length)];
     if (x.t === "subir") while (x.puntos > 0) { let a = P.atributoRecomendado(h); if (modo === "azar") do a = r(["fue", "des", "con", "int", "sab", "car"] as const); while (h.atributos[a] >= 20); P.subirAtributo(p, a); }
     const cs = P.prepararCartas(p, f, h);

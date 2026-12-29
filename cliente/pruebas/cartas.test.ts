@@ -14,7 +14,7 @@ function jugar(encuentro: string, semilla: number, dif: Dificultad) {
     const u = actor(c);
     if (u.bando === "enemigos") { aplicar(c, decidirEnemigo(c, u)); continue; }
     const cartas = cartasDe(c, u);
-    expect(cartas.length).toBeLessThanOrEqual(4);
+    expect(cartas.length).toBeLessThanOrEqual(u.aprendidos.length ? 6 : 4); // con algo absorbido caben dos más
     if (!cartas.length || turnoGastado(c, u)) { aplicar(c, { t: "fin" }); continue; }
     const pasos = cartas[0].blancos[0].pasos;
     // «aplicar» lanza un error si la acción es ilegal, y entonces el test falla.

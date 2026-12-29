@@ -6,7 +6,7 @@
 // Aquí no se dibuja nada, así que se puede probar con tests.
 // ============================================================
 import { cono, destinos, distancia, misma, ocupa, separacion, type Paso } from "./mapa";
-import { objetivos, poder, poderesDe, sinRecursos, zonaObjeto, cdHechizos, type Poder } from "./poderes";
+import { objetivos, poder, poderesDe, CD_ABSORBER, potencia, sinRecursos, zonaObjeto, cdHechizos, type Poder } from "./poderes";
 import { peligro } from "./ia";
 import { actor, enUltimaAccion, NOMBRE_CONJUNTO, parejaDe, parejas } from "./motor";
 import { enPie, IMPETU_MAX, probabilidad, rasgo, tiene, vivos } from "./reglas";
@@ -32,7 +32,7 @@ export interface Carta {
 const ICONO: Record<string, number> = {
   atacar: 0, apartarse: 4, avanzar: 13, juntos: 7, levantar: 12, curarHeridas: 12, palabra: 12, segundoAliento: 12, canalizar: 12,
   oleada: 6, segundaDaga: 16, proyectil: 9, abrasador: 10, manosArdientes: 11, saeta: 17, llama: 17, bendicion: 17, armaEspiritual: 14,
-  escenario: 15, pocion: 2, descarga: 8, intimidar: 3, esquivar: 13, ayudar: 12, correr: 4, esprintar: 4, destrabarse: 4, retirada: 4, empujar: 7, daga: 16,
+  escenario: 15, pocion: 2, descarga: 8, intimidar: 3, esquivar: 13, absorber: 62, ayudar: 12, correr: 4, esprintar: 4, destrabarse: 4, retirada: 4, empujar: 7, daga: 16,
 };
 const icono = (id: string): number => ICONO[id] ?? habilidad(id)?.icono ?? 1;
 
@@ -48,7 +48,7 @@ export function activo(c: Combate, u: Unidad): Unidad {
 
 /** Daño que hará de media. Sirve para comparar ataques entre sí. */
 export function valor(c: Combate, a: Unidad, o: Unidad, p: Poder): { prob?: number; dano: number } {
-  if (p.valor) return { prob: p.ataque && probabilidad(c, a, o, p.ataque(a)), dano: p.valor(c, a, o) };
+  if (p.valor) return { prob: p.ataque && probabilidad(c, a, o, p.ataque(a)), dano: p.valor(c, a, o) * potencia(a, p.id) };
   const trucos = a.nivel >= 9 ? 3 : a.nivel >= 5 ? 2 : 1;
   if (p.id === "proyectil") return { prob: 1, dano: (2 + trucos) * 3.5 + rasgo(a, "magia") };
   if (p.id === "llama") {
@@ -241,13 +241,15 @@ export function cartasDe(c: Combate, quien: Unidad, max = quien.aprendidos.lengt
     const p = habilidad(id)!, gratis = p.coste === "adicional";
     if (sinRecursos(c, u, p)) continue;
     if (p.apunta === "yo") {
-      const n = p.valor!(c, u, u);
-      if (n > 0) pon(id, p.nombre, BREVE[id] ?? p.texto, [{ nota: n, pasos: [{ t: "poder", poder: id }] }], n + (gratis ? 5 : 0), { gratis });
+      const n = p.valor!(c, u, u) * potencia(u, id);
+      if (n > 0) pon(id, p.nombre, p.breve ?? BREVE[id] ?? p.texto, [{ nota: n, pasos: [{ t: "poder", poder: id }] }], n + (gratis ? 5 : 0), { gratis });
     } else {
       const bs = planes(c, u, p).filter((b) => b.nota > 0);
-      pon(id, p.nombre, BREVE[id] ?? p.texto, bs, nota(bs) * (gratis ? 1 : 0.85) + (gratis ? 6 : 0), { gratis });
+      pon(id, p.nombre, p.breve ?? BREVE[id] ?? p.texto, bs, nota(bs) * (gratis ? 1 : 0.85) + (gratis ? 6 : 0), { gratis });
     }
   }
+  // Absorber: mata a la criatura y te quedas con su poder. Casi siempre compensa.
+  if (!ultima) { const bs = de("absorber"); pon("absorber", "Absorber", "Lo devoras y aprendes su poder", bs.map((b) => ({ ...b, prob: Math.min(0.95, (21 - CD_ABSORBER + u.mods.con + u.competencia) / 20) })), 22, { urgente: true }); }
   const e = escenario(c, u);
   if (e) pon("escenario", e.tipo === "columna" ? "Columna" : "Brasero", e.tipo === "columna" ? "La tiras encima de ellos" : "Vuelcas el fuego sobre ellos", [e.b], e.b.nota);
 

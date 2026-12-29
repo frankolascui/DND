@@ -8,18 +8,22 @@ import { clave } from "../mapa";
 import { ORIGEN_Y, TX, TY, type Figura } from "./Figura";
 import { texto } from "./arte";
 import { sonido } from "./sonido";
+import { habilidad } from "../habilidades";
 import type { Casilla, Combate, Evento, GolpeAnunciado } from "../tipos";
 
 type Tirada = Extract<Evento, { t: "tirada" }>;
 const PALABRA: Record<string, [string, string]> = { ataque: ["acierta", "falla"], "salvación": ["se salva", "no se salva"], prueba: ["lo consigue", "no lo consigue"] };
 const MUNDO = 640; // ancho del tablero en píxeles
 const COLOR_DANO: Record<string, number> = {
-  fuego: 0xffa040, "frío": 0x9fe0ff, fuerza: 0xd0a8ff, radiante: 0xffe89a, contundente: 0xfff0d8, cortante: 0xfff0d8, perforante: 0xfff0d8, rayo: 0x8fe0ff,
+  fuego: 0xffa040, "frío": 0x9fe0ff, fuerza: 0xd0a8ff, radiante: 0xffe89a, contundente: 0xfff0d8, cortante: 0xfff0d8, perforante: 0xfff0d8, rayo: 0x8fe0ff, "ácido": 0xa8f060,
 };
 /** Cómo es cada escenario: imagen, color de la luz y qué flota en el aire. */
-export const AMBIENTES: Record<string, { sala: string; motas: number[]; lluvia?: boolean; niebla?: number }> = {
+export const AMBIENTES: Record<string, { sala: string; motas: number[]; lluvia?: boolean; niebla?: number; petalos?: boolean }> = {
   sala: { sala: "sala", motas: [0xffaa46, 0xff6e28, 0xffe28c] },
   "sala-costa": { sala: "sala-costa", motas: [0x9fc0d0, 0xd8e8f0], lluvia: true, niebla: 0x8aa8c0 },
+  "sala-bosque": { sala: "sala-bosque", motas: [0xc8f07a, 0x7ae0c8, 0xf0f0a0], niebla: 0x4a8a6a },
+  "sala-luna": { sala: "sala-luna", motas: [0xffa060, 0xf08aa0], petalos: true, niebla: 0x7a3a4a },
+  "sala-ciudadela": { sala: "sala-ciudadela", motas: [0xffaa46, 0xff6e28, 0xffe28c], niebla: 0x5a2c20 },
   "sala-abismo": { sala: "sala-abismo", motas: [0x5ae6dc, 0xa87aff, 0xff6aa8], niebla: 0x2a8a90 },
 };
 
@@ -147,6 +151,7 @@ export class Animador {
     }).setDepth(480);
     this.mundo.add(this.brasas);
     if (am.lluvia) this.lluvia();
+    if (am.petalos) this.mundo.add(this.s.add.particles(0, 0, "particulas", { frame: [5, 6], tint: [0xf08aa0, 0xd85a78, 0xf8b8c4], x: { min: 40, max: MUNDO + 160 }, y: { min: -10, max: 120 }, speedY: { min: 16, max: 34 }, speedX: { min: -46, max: -20 }, rotate: { start: 0, end: 540 }, lifespan: { min: 5000, max: 8000 }, alpha: { start: 1, end: 0 }, frequency: 150 }).setDepth(482));
     if (am.niebla) this.niebla(am.niebla);
   }
   /** Lluvia inclinada, salpicaduras y, de vez en cuando, un relámpago. */
@@ -201,16 +206,18 @@ export class Animador {
       switch (e.t) {
         case "mover": await this.mover(e.id, e.ruta, e.modo); break;
         case "gesto": await this.gesto(e, ev[i + 1]?.t === "tirada" ? ev[i + 1] as Tirada : undefined); break;
-        case "tirada": await this.tirada(e); if (this.repetir) return true; break;
+        case "tirada": { const q = ev[i + 1]; this.retenido = this.retener || (q?.t === "tirada" && q.nombre === "Parada"); } await this.tirada(e); if (this.repetir) return true; break;
         case "inspiracion": this.yaTiro = false; sonido.impetu(); break;
         case "guardia": await this.guardia(e.id, e.valor, !!e.rota); break;
+        case "parada": await this.parada(e.id, e.de, e.exito); break;
+        case "absorbe": await this.absorbe(e.id, e.de, e.habilidad); break;
         case "fallo": await this.fallo(e.id); break;
-        case "dano": await this.dano(e, ev[i + 1]?.t === "dano"); break;
+        case "dano": if (e.id !== this.absorbido) await this.dano(e, ev[i + 1]?.t === "dano"); break;
         case "cura": await this.cura(e.id, e.cantidad, e.pg); break;
         case "estado": this.f(e.id).estado(e.estado, e.pone); break;
         case "caer": await this.caer(e.id); break;
         case "levantar": { const f = this.f(e.id); f.caida = false; f.quieto(); f.colocar(); await this.espera(150); break; }
-        case "morir": await this.morir(e.id); break;
+        case "morir": if (e.id === this.absorbido) { const f = this.f(e.id); f.limpiar(); f.destruir(); this.absorbido = ""; } else await this.morir(e.id); break;
         case "ultima": break;
         case "rayo": {
           const a = this.f(e.de), b = this.f(e.a), g = this.s.add.graphics().setDepth(506).setBlendMode(Phaser.BlendModes.ADD);
@@ -253,6 +260,60 @@ export class Animador {
     return false;
   }
   private repetir = false;
+  private absorbido = "";
+  /** true: el golpe se queda en alto al acertar, a la espera de que el jugador decida si lo para. */
+  retener = false;
+  private retenido = false;
+  /** El golpe que estaba en alto, cae. */
+  async soltar(acierta: boolean): Promise<void> { const p = this.pendiente; this.pendiente = undefined; this.quitarDados(); if (p) await this.lanzar(p.poder, p.de, p.a, acierta); }
+
+  /** El anillo se cierra: hay que tocar cuando coincide con el dorado. Devuelve la ayuda para la tirada (0, 2 o 5). */
+  async anillo(id: string): Promise<number> {
+    const f = this.f(id), s = this.s, P = this.panel, cx = this.ancho / 2, cy = P ? P + Math.min(170, (this.alto - P) / 2 + 8) : this.vista.y + this.vista.h * 0.5, META = 30;
+    this.quitarDados(); f.pose("alzar");
+    const cosas: Phaser.GameObjects.GameObject[] = [], pon = <T extends Phaser.GameObjects.GameObject>(o: T): T => { this.encima.add(o); cosas.push(o); return o; };
+    if (P) pon(s.add.rectangle(5, P + 5, this.ancho - 10, this.alto - P - 10, 0x15101e).setOrigin(0).setDepth(860)); else pon(s.add.rectangle(this.vista.x, this.vista.y, this.vista.w, this.vista.h, 0x05030a, 0.6).setOrigin(0).setDepth(860));
+    pon(this.titular(P ? P + 34 : cy - 104, "¡Toca al cerrarse!", 0xffffff, 2, "letra").setDepth(866));
+    pon(s.add.image(cx, cy, "iconos", 63).setScale(2).setDepth(862));
+    const g = pon(s.add.graphics().setDepth(864)), zona = pon(s.add.zone(0, 0, this.ancho, this.alto).setOrigin(0).setDepth(900).setInteractive());
+    let r = 108;
+    const pinta = (c: number) => g.clear().lineStyle(7, 0xffd76a, 0.35).strokeCircle(cx, cy, META).lineStyle(3, 0xffd76a, 1).strokeCircle(cx, cy, META).lineStyle(4, c, 1).strokeCircle(cx, cy, Math.max(2, r));
+    const total = await new Promise<number>((si) => {
+      const fin = (tocado: boolean) => { t.stop(); this.alTocar = undefined; zona.disableInteractive(); const d = Math.abs(r - META); si(!tocado ? 0 : d <= 7 ? 5 : d <= 18 ? 2 : 0); };
+      const t = s.tweens.addCounter({ from: 108, to: 6, duration: 1250, delay: 160, onUpdate: (q) => { r = q.getValue() ?? 0; pinta(Math.abs(r - META) <= 7 ? 0xffffff : 0x9fd0ff); }, onComplete: () => fin(false) });
+      zona.on("pointerdown", () => fin(true)); this.alTocar = () => fin(true);
+    });
+    pinta(total === 5 ? 0xffffff : total ? 0xa8f098 : 0xff8a7a);
+    pon(this.titular(cy + 62, total === 5 ? "¡Perfecto! +5" : total ? "¡Bien! +2" : "Sin ayuda", total === 5 ? 0xffd76a : total ? 0xaef0a0 : 0xffa090, 2, "letra").setDepth(866));
+    if (total === 5) { sonido.critico(); s.cameras.main.flash(120, 255, 250, 220); } else if (total) sonido.impetu(); else sonido.fallo();
+    await this.espera(420); cosas.forEach((o) => o.destroy());
+    return total;
+  }
+  private async parada(id: string, de: string, exito: boolean): Promise<void> {
+    const f = this.f(id), a = this.f(de), x = (f.centro.x + a.centro.x) / 2, y = f.centro.y - 6;
+    if (!exito) { this.numero(f.cima.x, f.cima.y - 8, "¡No llega!", 0xffa090); return; }
+    f.mirar(a.sprite.x - f.sprite.x); f.pose("golpe"); a.pose("dolor");
+    sonido.critico(); sonido.rayo(); this.agita(0.012, 240); this.s.cameras.main.flash(130, 255, 250, 225);
+    this.efecto("estrella", x, y, { escala: 1.7, tinte: 0xffe9a8, suma: true }); this.destello(x, y, 0xffe08a, 1.5, 450); this.particulas(x, y, 5, [0xffffff, 0xffe08a, 0xffa040], 34, 240, 600, 420);
+    this.numero(f.cima.x, f.cima.y - 8, "¡Parado!", 0xffd76a, true);
+    await this.espera(130);
+    if (a.unidad.tam === 1 && !a.muerta) { const x0 = a.sprite.x; void this.mueve(a.sprite, { x: x0 + Math.sign(x0 - f.sprite.x || 1) * 12 }, 90, "Quad.Out").then(() => this.mueve(a.sprite, { x: x0 }, 200)); }
+    await this.espera(480); f.quieto(); if (!a.muerta) a.quieto();
+  }
+  /** La criatura se deshace en luz y entra en el héroe. */
+  private async absorbe(id: string, de: string, hab: string): Promise<void> {
+    const f = this.f(id), o = this.f(de), s = this.s; this.absorbido = de;
+    this.velo(0x1a0a3a, 1500); sonido.magia(); f.pose("magia"); this.circulo(f, 0xc06aff); o.pose("dolor");
+    const v = s.add.sprite(f.sprite.x, f.sprite.y, "circulo").setTint(0xc06aff).setDepth(2).setBlendMode(Phaser.BlendModes.ADD).play("circulo"); this.mundo.add(v);
+    for (let i = 0; i < 40; i++) {
+      const a = Math.random() * 6.28, r = Math.random() * 26, g = s.add.image(o.centro.x + Math.cos(a) * r, o.centro.y + Math.sin(a) * r, "particulas", i % 3 ? 0 : 1).setTint([0xc06aff, 0xffffff, 0x7a5aff][i % 3]).setScale(1.6).setDepth(507).setAlpha(0); this.mundo.add(g);
+      s.tweens.add({ targets: g, alpha: 1, duration: 60, delay: i * 16 / this.velocidad }); s.tweens.add({ targets: g, x: f.centro.x, y: f.centro.y, delay: i * 16 / this.velocidad, duration: 340 / this.velocidad, ease: "Quad.easeIn", onComplete: () => g.destroy() });
+    }
+    o.sprite.setTintFill(0xd8a0ff); await this.mueve(o.sprite, { scaleX: 0.1, scaleY: 0.1, x: f.centro.x, y: f.centro.y, angle: 220 }, 720, "Quad.easeIn"); o.sprite.setVisible(false); v.destroy();
+    sonido.legendario(); this.agita(0.01, 300); s.cameras.main.flash(260, 200, 130, 255); this.destello(f.centro.x, f.centro.y, 0xc06aff, 2, 800); this.particulas(f.centro.x, f.centro.y, 3, [0xe0b0ff, 0xffffff], 40, 160, 900, -40);
+    const h = habilidad(hab), W = this.ancho, y = this.vista.y + 92, b = s.add.rectangle(0, y - 38, W, 98, 0x12081e, 0.9).setOrigin(0).setDepth(700), ic = s.add.image(W / 2, y - 10, "iconos", h?.icono ?? 62).setScale(2).setDepth(853), t1 = this.titular(y + 22, h?.nombre ?? "", 0xffd76a, 2), t2 = this.titular(y + 45, "¡Habilidad nueva!", 0xe0b8ff, 1, "letra");
+    this.encima.add([b, ic, t1, t2]); await this.espera(1500); [b, ic, t1, t2].forEach((k) => k.destroy()); f.quieto();
+  }
 
   private async guardia(id: string, valor: number, rota: boolean): Promise<void> {
     const f = this.f(id);
@@ -307,8 +368,8 @@ export class Animador {
     const punta = { x: f.sprite.x + f.lado * 26, y: f.centro.y - 12 };
     switch (poder) {
       case "espada": case "espadaCorta": case "segundaDaga": case "maza": case "empujar": case "golpe": {
-        if (f.unidad.clase === "ascua") { await this.proyectil("p_fuego", f.centro, o!, acierta); break; }
-        if (f.unidad.clase === "medusa" || f.unidad.clase === "farolero") { f.pose("golpe"); sonido.rayo(); await this.proyectil("p_hielo", f.unidad.clase === "farolero" ? { x: punta.x, y: punta.y - 20 } : f.centro, o!, acierta, f.unidad.clase === "medusa" ? 0xc8a0ff : undefined); f.quieto(); break; }
+        if (f.unidad.clase === "ascua" || f.unidad.clase === "acolito" || f.unidad.clase === "trasgo") { f.pose("golpe"); if (f.unidad.clase !== "ascua") sonido.fuego(); await this.proyectil("p_fuego", f.centro, o!, acierta, undefined, f.unidad.clase === "trasgo" ? -40 : 0); if (f.unidad.clase !== "ascua") f.quieto(); break; }
+        if (f.unidad.clase === "medusa" || f.unidad.clase === "farolero" || f.unidad.clase === "kitsune") { f.pose("golpe"); sonido.rayo(); await this.proyectil("p_hielo", f.unidad.clase === "farolero" ? { x: punta.x, y: punta.y - 20 } : f.centro, o!, acierta, f.unidad.clase === "medusa" ? 0xc8a0ff : undefined); f.quieto(); break; }
         const x0 = f.sprite.x, dx = o ? Math.sign(o.sprite.x - x0) * 12 : f.lado * 8;
         f.pose("alzar");
         await this.espera(f.unidad.tam > 1 ? 160 : 70);
@@ -395,6 +456,26 @@ export class Animador {
       case "pilarLuz":
         f.pose("magia"); this.velo(0x2a2410); sonido.luz(); this.efecto("rayoLuz", o!.sprite.x, o!.sprite.y + 8, { origenY: 136 / 150, escala: 2 }); this.destello(o!.sprite.x, o!.centro.y, 0xffe08a, 2.2, 800);
         this.agita(0.008, 300); await this.espera(260); this.efecto("onda", o!.sprite.x, o!.sprite.y, { tinte: 0xffe9a8 }); sonido.conjunto(); await this.espera(260); f.quieto(); break;
+      case "limo": f.pose("magia"); this.circulo(f, 0x5ad8e8); sonido.cura(); this.particulas(f.centro.x, f.centro.y, 0, [0x5ad8e8, 0xc8f8ff], 26, 70, 700, -60); void this.mueve(f.sprite, { scaleY: 0.8, scaleX: 1.15 }, 120).then(() => this.mueve(f.sprite, { scaleY: 1, scaleX: 1 }, 260, "Back.Out")); await this.espera(380); f.quieto(); break;
+      case "bomba":
+        f.pose("golpe"); sonido.tajo(); await this.proyectil("p_fuego", punta, o!, true, 0x9a8aa8, -60);
+        sonido.explosion(); this.agita(0.012, 320); for (let i = 0; i < 5; i++) this.efecto("explosion", o!.sprite.x + Math.cos(i * 1.6) * (i ? 26 : 0), o!.sprite.y - 12 + Math.sin(i * 1.6) * (i ? 14 : 0), { escala: i ? 0.6 : 1.2 });
+        this.destello(o!.sprite.x, o!.centro.y, 0xff9a38, 1.6, 600); await this.espera(260); f.quieto(); break;
+      case "mordisco": f.pose("golpe"); sonido.rugido(); this.efecto("tajo", o!.sprite.x, o!.centro.y - 10, { angulo: 60 }); this.efecto("tajo", o!.sprite.x, o!.centro.y + 10, { angulo: -120 }); this.agita(0.006, 160); await this.espera(180); f.quieto(); break;
+      case "estallido":
+        f.pose("alzar"); this.velo(0x2a0c08); this.destello(f.centro.x, f.centro.y, 0xff7a28, 1.4, 500); await this.espera(260); f.pose("golpe"); sonido.explosion(); this.agita(0.016, 420);
+        for (let i = 0; i < 10; i++) this.efecto("explosion", f.sprite.x + Math.cos(i * 0.63) * 58, f.sprite.y - 10 + Math.sin(i * 0.63) * 34, { escala: 0.8 }); this.efecto("onda", f.sprite.x, f.sprite.y, { escala: 1.3, tinte: 0xffb060 }); await this.espera(320); f.quieto(); break;
+      case "olaLimo":
+        f.pose("magia"); this.velo(0x06302a); sonido.rugido(); this.agita(0.01, 600);
+        for (let k = 0; k < 3; k++) { this.efecto("onda", (o ?? f).sprite.x, (o ?? f).sprite.y, { escala: 0.9 + k * 0.45, tinte: 0x5af0c0 }); this.particulas((o ?? f).sprite.x, (o ?? f).centro.y, 0, [0x46c09a, 0xc8ffe8], 30, 200, 800, 380); sonido.golpe(); await this.espera(150); }
+        f.quieto(); break;
+      case "milCortes": {
+        this.velo(0x14040a, 1100); sonido.tajo(); await this.mueve(f.sprite, { alpha: 0 }, 90);
+        const l = o ? [o] : [...this.figuras.values()].filter((x) => x.unidad.bando !== f.unidad.bando && !x.muerta);
+        for (let i = 0; i < 12; i++) { const x = l[i % l.length]; this.efecto("tajo", x.centro.x + Phaser.Math.Between(-16, 16), x.centro.y + Phaser.Math.Between(-16, 16), { escala: 1.3, angulo: Phaser.Math.Between(0, 360), tinte: i % 2 ? 0xffffff : 0xff8a8a }); sonido.tajo(); this.agita(0.006, 70); await this.espera(55); }
+        await this.mueve(f.sprite, { alpha: 1 }, 90); this.s.cameras.main.flash(160, 255, 220, 220); break;
+      }
+      case "absorber": f.pose("magia"); this.circulo(f, 0xc06aff); this.destello(o!.centro.x, o!.centro.y, 0xc06aff, 1, 600); sonido.magia(); await this.espera(320); break;
       default: break;
     }
   }
@@ -490,7 +571,7 @@ export class Animador {
       if (grande && v === e.usado) for (const o of [d, t]) this.s.tweens.add({ targets: o, scale: { from: o.scale * 1.5, to: o.scale }, duration: 160 });
     });
     if (grande) {
-      const bien = e.exito ? (e.critico ? "¡CRÍTICO!" : "¡Acierto!") : "Fallo...";
+      const bien = e.nombre === "Parada" ? (e.exito ? "¡Parado!" : "No llega...") : e.exito ? (e.critico ? "¡CRÍTICO!" : e.que === "ataque" ? "¡Acierto!" : "¡Bien!") : "Fallo...";
       const r = pon(this.titular(cy + (e.exito ? 60 : 56) + extra, bien, e.critico ? 0xffd76a : e.exito ? 0xaef0a0 : 0xffa090, e.exito ? 3 : 2, "letra"));
       this.s.tweens.add({ targets: r, scale: { from: r.scale * 1.4, to: r.scale }, duration: 140 });
       if (!e.exito && mano && this.alFallar) { // falló: ¿gastamos inspiración para repetir?
@@ -505,6 +586,8 @@ export class Animador {
     if (grande) this.quitarDados();
 
     const p = this.pendiente;
+    if (e.nombre === "Parada") { if (p && !e.exito) await this.soltar(true); this.pendiente = undefined; return; }
+    if (this.retenido && e.exito) return;
     if (p && e.que === "ataque") { this.pendiente = undefined; await this.lanzar(p.poder, p.de, p.a, e.exito); }
   }
 
@@ -614,7 +697,42 @@ export class Animador {
   private async golpeAnunciado(g: GolpeAnunciado): Promise<void> {
     const f = this.f(g.de);
     this.aviso(g.nombre, 0xffb35a);
-    if (g.nombre === "Rayo abisal") {
+    if (g.nombre === "Aliento negro" || g.nombre === "Vuelo rasante") {
+      const vuela = g.nombre === "Vuelo rasante", cx = g.casillas.reduce((t, p) => t + this.centroDe(p).x, 0) / g.casillas.length, cy = g.casillas.reduce((t, p) => t + this.centroDe(p).y, 0) / g.casillas.length, x0 = f.sprite.x, y0 = f.sprite.y;
+      f.pose("prepara"); sonido.rugido(); this.velo(0x2a0a04, 1700);
+      for (let i = 0; i < 8; i++) { this.destello(f.sprite.x - 60 * -f.lado, f.sprite.y - 130, 0xff8a30, 0.4 + i * 0.14, 200); await this.espera(60); }
+      if (vuela) { await this.mueve(f.sprite, { y: -40 }, 380, "Quad.easeIn"); f.sprite.x = MUNDO + 160; f.sprite.y = cy + 40; f.pose("aplasta"); sonido.rugido(); void this.mueve(f.sprite, { x: -200 }, 900); }
+      else f.pose("aplasta");
+      const boca = { x: x0 + f.lado * 88, y: y0 - 128 };
+      this.agita(0.014, 1000); sonido.fuego(); sonido.explosion();
+      const orden = [...g.casillas].sort((a, b) => (f.lado < 0 || vuela ? b.x - a.x : a.x - b.x));
+      await Promise.all(orden.map(async (p, i) => {
+        const q = this.centroDe(p); await this.espera(i * (vuela ? 700 : 480) / orden.length + (vuela ? 120 : 0));
+        if (!vuela && i % 2 === 0) { const b = this.s.add.sprite(boca.x, boca.y, "p_fuego").setDepth(521).setScale(1.5).setRotation(Math.atan2(q.y - boca.y, q.x - boca.x)).play("p_fuego"); this.mundo.add(b); await this.mueve(b, { x: q.x, y: q.y }, 210); b.destroy(); }
+        this.efecto("explosion", q.x, q.y - 10, { escala: 0.75, tinte: i % 3 ? undefined : 0xc08aff }); if (i % 5 === 0) { this.destello(q.x, q.y, 0xff6a20, 1, 500); sonido.fuego(); }
+      }));
+      this.destello(cx, cy, 0xff7a28, 2.4, 700);
+      if (vuela) { await this.espera(260); f.sprite.setPosition(x0, -60); await this.mueve(f.sprite, { y: y0 }, 420, "Quad.easeOut"); this.agita(0.012, 260); sonido.explosion(); this.efecto("onda", x0, y0, { escala: 1.4 }); }
+    } else if (g.tipo === "cortante") { // tajos de luz que cruzan la zona marcada
+      const mil = g.nombre === "Mil cortes", X = g.casillas.map((p) => this.centroDe(p).x), Y = g.casillas.map((p) => this.centroDe(p).y), a = Math.min(...X) - 16, b = Math.max(...X) + 16, c = Math.min(...Y) - 12, d = Math.max(...Y) + 12;
+      f.pose("prepara"); this.velo(0x14040a, mil ? 1500 : 900); sonido.aviso(); await this.espera(420); f.pose("aplasta");
+      const h = this.s.add.graphics().setDepth(515).setBlendMode(Phaser.BlendModes.ADD); this.mundo.add(h);
+      for (let i = 0; i < (mil ? 12 : 4); i++) {
+        const y1 = Phaser.Math.Between(c, d), y2 = Phaser.Math.Between(c, d); h.clear();
+        for (const [w, k, al] of [[14, 0xc02a30, 0.5], [6, 0xff9a80, 0.8], [2, 0xffffff, 1]]) h.lineStyle(w, k, al).lineBetween(i % 2 ? a : b, y1, i % 2 ? b : a, y2);
+        const p = g.casillas[i * 7 % g.casillas.length], q = this.centroDe(p); this.efecto("tajo", q.x, q.y - 12, { escala: 1.3, flip: i % 2 === 0, tinte: 0xffc0b0 });
+        sonido.tajo(); this.agita(0.009, 80); await this.espera(mil ? 70 : 110);
+      }
+      h.destroy(); this.s.cameras.main.flash(180, 255, 230, 220); sonido.critico();
+    } else if (g.tipo === "ácido") {
+      f.pose("prepara"); sonido.rugido(); this.particulas(f.sprite.x, f.cima.y + 20, 0, [0x46c09a, 0xa8f060], 40, 260, 900, -120);
+      await Promise.all(g.casillas.map(async (p, i) => {
+        if (i % 2) return;
+        const q = this.centroDe(p); await this.espera(i * 25);
+        const b = this.s.add.sprite(q.x + 20, q.y - 230, "p_fuego").setTint(0xa8f060).setDepth(520).setScale(1.3).setRotation(Math.PI / 2 + 0.08).play("p_fuego"); this.mundo.add(b);
+        await this.mueve(b, { x: q.x, y: q.y }, 280, "Quad.In"); b.destroy(); this.efecto("onda", q.x, q.y, { escala: 0.35, tinte: 0xa8f060 }); this.particulas(q.x, q.y, 0, [0xa8f060, 0xd8ffa0], 10, 110, 500, 260); if (i % 6 === 0) sonido.golpe();
+      }));
+    } else if (g.nombre === "Rayo abisal") {
       const y = g.casillas.reduce((t, p) => t + this.centroDe(p).y, 0) / g.casillas.length;
       f.pose("prepara"); sonido.rugido(); this.velo(0x04101c, 1300);
       for (let i = 0; i < 10; i++) { this.destello(f.sprite.x, f.centro.y, 0x5ae6ff, 0.5 + i * 0.12, 200); await this.espera(55); }
@@ -633,6 +751,11 @@ export class Animador {
       await this.mueve(ola, { x: -330 }, 820, "Sine.easeInOut"); ola.destroy();
     } else if (g.tipo === "contundente") {
       f.pose("prepara"); await this.espera(260);
+      if (g.nombre === "Salto real") { // se lanza al aire y cae de golpe
+        const cx = g.casillas.reduce((t, p) => t + this.centroDe(p).x, 0) / g.casillas.length, x0 = f.sprite.x, y0 = f.sprite.y;
+        sonido.impetu(); await this.mueve(f.sprite, { y: -60, x: cx }, 380, "Quad.easeOut"); await this.espera(160); await this.mueve(f.sprite, { y: this.centroDe(g.casillas[g.casillas.length - 1]).y }, 170, "Quad.easeIn");
+        this.particulas(cx, f.sprite.y, 0, [0x46c09a, 0xc8ffe8], 60, 260, 900, 420); void this.espera(420).then(() => this.mueve(f.sprite, { x: x0, y: y0 }, 320, "Sine.easeInOut"));
+      }
       f.pose("aplasta"); sonido.explosion(); this.agita(0.016, 420);
       this.efecto("onda", f.sprite.x, f.sprite.y, { escala: 1.6 });
       for (const [i, p] of g.casillas.entries()) {
@@ -664,7 +787,7 @@ export class Animador {
     this.s.cameras.main.flash(350, 255, 150, 60);
     f.fase2();
     f.pose("prepara");
-    this.aviso(lava.length ? "El suelo se abre" : f.unidad.clase === "leviatan" ? "El fondo despierta" : "¡Se enfurece!", 0xff8a3a);
+    this.aviso(lava.length ? "El suelo se abre" : ({ leviatan: "El fondo despierta", shogun: "La luna sangra", reyLimo: "¡Tiene hambre!" } as Record<string, string>)[f.unidad.clase] ?? "¡Se enfurece!", 0xff8a3a);
     for (const l of lava) { this.ponerLava(l); await this.espera(60); }
     await this.espera(700);
     f.quieto();

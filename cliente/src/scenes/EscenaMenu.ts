@@ -29,23 +29,19 @@ export class EscenaMenu extends Phaser.Scene {
     document.getElementById("cargando")?.remove();
 
     const capa = this.add.layer(), medio = W / 2;
-    capa.add(this.add.image((W - 640) / 2, 0, "travesia").setOrigin(0));
-    const luz = this.add.image(medio, 64, "luz").setTint(0xffd890).setBlendMode(Phaser.BlendModes.ADD).setScale(1.2);
+    capa.add(this.add.image((W - 640) / 2, 0, "portada").setOrigin(0));
+    const luz = this.add.image(medio, 84, "luz").setTint(0xffb080).setBlendMode(Phaser.BlendModes.ADD).setScale(1.2);
     capa.add(luz); this.tweens.add({ targets: luz, alpha: 0.45, scale: 1.8, duration: 1900, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
-    if (V) { // el leviatán asoma desde el fondo
-      const j = this.add.sprite(medio + 6, H + 58, "leviatan", 0).setOrigin(0.5, 1).setScale(1).setTint(0x5a7a98).setAlpha(0.8).play("leviatan-quieto");
-      capa.add(j); this.tweens.add({ targets: j, y: H + 44, duration: 3200, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
-    }
-    capa.add(this.add.particles(0, 0, "particulas", { frame: [0, 0, 1], tint: [0x5ae6dc, 0xa8e8f0, 0xa87aff], x: { min: 0, max: W }, y: { min: 190, max: H }, speedY: { min: -26, max: -8 }, lifespan: 4600, alpha: { start: 1, end: 0 }, frequency: 100 }));
+    capa.add(this.add.particles(0, 0, "particulas", { frame: [0, 0, 1], tint: [0xffaa46, 0xff6e28, 0xffe28c], x: { min: 0, max: W }, y: { min: 190, max: H }, speedY: { min: -26, max: -8 }, lifespan: 4600, alpha: { start: 1, end: 0 }, frequency: 100 }));
     const ty = V ? 222 : 46;
-    capa.add(texto(this, medio + 3, ty + 3, "DND", 0x0a2a3a).setOrigin(0.5).setScale(5));
+    capa.add(texto(this, medio + 3, ty + 3, "DND", 0x2a0c14).setOrigin(0.5).setScale(5));
     capa.add(texto(this, medio, ty, "DND", 0xffd76a).setOrigin(0.5).setScale(5));
 
     // Lo principal, arriba y en grande. Los combates sueltos quedan debajo, más pequeños.
     const sigue = !!leerPartida(), ew = V ? 300 : 260, ey = V ? 276 : 90;
     const e = new Boton(this, capa, medio - ew / 2, ey, ew, V ? 62 : 48, sigue ? "Seguir expedición" : "Expedición", { grande: 2, prof: 10, color: 0xffd76a, al: () => { activarSonido(); this.scene.start("EscenaExpedicion"); } }).estado(false, true);
     this.tweens.add({ targets: e.fondo, alpha: 0.7, duration: 600, yoyo: true, repeat: -1 });
-    capa.add(texto(this, medio, ey + (V ? 72 : 56), "Elige tu ruta, tus cartas y tu botín", 0xbfe8ec).setOrigin(0.5).setDepth(11));
+    capa.add(texto(this, medio, ey + (V ? 72 : 56), "Explora, absorbe criaturas y evoluciona", 0xf0dcc8).setOrigin(0.5).setDepth(11));
 
     // Los combates van en orden, y el siguiente que te toca brilla.
     let dif: Dificultad = leer("dnd-dificultad") === "normal" ? "normal" : "facil";

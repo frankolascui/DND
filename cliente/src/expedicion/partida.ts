@@ -7,21 +7,24 @@ import { dado, siguiente, type Azar } from "../combate/azar";
 import { crearUnidad, montarCombate, OBJETOS, SALIDA, type Dificultad } from "../combate/encuentros";
 import { habilidad, HABILIDADES } from "../combate/habilidades";
 import { objetoEn, unidadEn } from "../combate/mapa";
-import type { Atributo, Clase, Combate, Rasgos, Unidad } from "../combate/tipos";
+import type { Atributo, Clase, Combate, Mejora, Rasgos, Unidad } from "../combate/tipos";
 import { EQUIPO, objeto, PRECIO, type Objeto } from "./equipo";
-import { ATRIBUTOS, crearHeroe, frascosMax, NIVEL_MAX, rasgosDe, unidadDe, vidaMax, type ClaseHeroe, type Heroe } from "./heroe";
+import { ATRIBUTOS, crearHeroe, frascosMax, listaParaEvolucionar, NIVEL_MAX, rasgosDe, unidadDe, vidaMax, type ClaseHeroe, type Heroe } from "./heroe";
 import type { Opcion, Premio } from "./sucesos";
 import { talento, TALENTOS, type Rareza } from "./talentos";
-import { crearZona, ZONAS, type Parada, type Zona } from "./travesia";
+import { linaje, LINAJES } from "./linajes";
+import { crearZona, region, REGIONES, TRAMOS, type Parada, type Region, type Zona } from "./travesia";
+import { esenciaDe } from "../combate/esencias";
 
 // ---------- Lo que dura para siempre: el Faro ----------
 export interface Faro {
   perlas: number; mejoras: Record<string, number>; vistos: string[];
   atajo: number;                         // hasta qué zona puedes empezar
   lejos: number; victorias: number; expediciones: number;
-  perdidos?: { zona: number; fila: number; ecos: number };
+  perdidos?: { zona: number; fila: number; ecos: number; region?: string };
+  vencidos: string[];                    // jefes que ya has derrotado alguna vez
 }
-export const faroNuevo = (): Faro => ({ perlas: 0, mejoras: {}, vistos: [], atajo: 0, lejos: 0, victorias: 0, expediciones: 0 });
+export const faroNuevo = (): Faro => ({ perlas: 0, mejoras: {}, vistos: [], atajo: 0, lejos: 0, victorias: 0, expediciones: 0, vencidos: [] });
 export const MEJORAS: { id: string; nombre: string; texto: string; precios: number[] }[] = [
   { id: "frasco", nombre: "Cinturón", texto: "+1 frasco para cada héroe.", precios: [15, 40] },
   { id: "bolsa", nombre: "Bolsa llena", texto: "Empiezas con 40 ecos más.", precios: [10, 20, 35] },
@@ -39,7 +42,7 @@ export function comprarMejora(f: Faro, id: string): boolean {
   return true;
 }
 export const MALDICIONES: { id: string; nombre: string; texto: string }[] = [
-  { id: "marea", nombre: "Marea alta", texto: "Enemigos: +25 % de vida" },
+  { id: "marea", nombre: "Sangre espesa", texto: "Enemigos: +25 % de vida" },
   { id: "colmillos", nombre: "Colmillos", texto: "Enemigos: +25 % de daño" },
   { id: "enjambre", nombre: "Enjambre", texto: "+1 enemigo por combate" },
   { id: "sinluz", nombre: "Sin luz", texto: "No puedes repetir tiradas" },
@@ -50,10 +53,14 @@ export const MALDICIONES: { id: string; nombre: string; texto: string }[] = [
 export type Pendiente =
   | { t: "subir"; heroe: string; puntos: number; cartas?: string[]; hecho?: boolean }
   | { t: "carta"; heroe?: string; pacto?: boolean; cartas?: string[] }
-  | { t: "objeto"; opciones: string[] };
+  | { t: "objeto"; opciones: string[] }
+  | { t: "evolucion"; heroe: string; id: string }        // una habilidad sube de rango
+  | { t: "linaje"; heroe: string; opciones: string[] }   // el héroe entero cambia
+  | { t: "esencia"; id: string }                         // la de un jefe: decides quién la absorbe
+  | { t: "region" };                                     // a dónde vais ahora
 export interface Partida {
-  v: 1; azar: Azar; dificultad: Dificultad; maldiciones: string[];
-  zona: number; mapa: Zona; fila: number; col: number;
+  v: 2; azar: Azar; dificultad: Dificultad; maldiciones: string[];
+  zona: number; region: string; mapa: Zona; fila: number; col: number;
   hecha: boolean;                        // la parada actual ya está resuelta
   heroes: Heroe[]; ecos: number; px: number; peligro: number;
   vidas: number; cambios: number;        // cambios de cartas que quedan
@@ -65,10 +72,10 @@ export interface Partida {
   fin?: "victoria" | "derrota"; perlas: number;
 }
 
-export function nuevaPartida(f: Faro, semilla: number, clases: ClaseHeroe[], dificultad: Dificultad, zona = 0, maldiciones: string[] = [], nombres: string[] = []): Partida {
-  const azar = { semilla };
+export function nuevaPartida(f: Faro, semilla: number, clases: ClaseHeroe[], dificultad: Dificultad, donde: number | string = 0, maldiciones: string[] = [], nombres: string[] = []): Partida {
+  const azar = { semilla }, sitio = typeof donde === "string" ? region(donde) : REGIONES.filter((r) => r.tramo === donde)[dado(azar, 2) - 1], zona = sitio.tramo;
   const p: Partida = {
-    v: 1, azar, dificultad, maldiciones, zona, mapa: crearZona(azar), fila: -1, col: 0, hecha: true,
+    v: 2, azar, dificultad, maldiciones, zona, region: sitio.id, mapa: crearZona(azar, sitio.mar), fila: -1, col: 0, hecha: true,
     heroes: clases.map((k, i) => crearHeroe(k, `h${i + 1}`, nombres[i])),
     ecos: 20 + 40 * tieneMejora(f, "bolsa") + zona * 60, px: 0, peligro: 0, vidas: (dificultad === "facil" ? 2 : 1) + tieneMejora(f, "brasa"), cambios: 2 + tieneMejora(f, "baraja"),
     refugio: { fila: -1, col: 0 }, bolsa: [], pendientes: [], combates: 0, jefes: 0, perlas: 0,
@@ -78,8 +85,15 @@ export function nuevaPartida(f: Faro, semilla: number, clases: ClaseHeroe[], dif
   if (tieneMejora(f, "herencia")) darObjeto(p, 2);
   for (let i = 0; i < zona; i++) { darObjeto(p, 2); darObjeto(p, 2); }
   descansarDelTodo(p, f);
-  if (f.perdidos?.zona === zona) p.perdidos = { fila: f.perdidos.fila, ecos: f.perdidos.ecos };
+  if (f.perdidos && (f.perdidos.region ?? region("costa").id) === sitio.id) p.perdidos = { fila: f.perdidos.fila, ecos: f.perdidos.ecos };
   return p;
+}
+export const regionDe = (p: Partida): Region => region(p.region);
+/** Regiones a las que se puede ir ahora. */
+export const destinosRegion = (p: Partida): Region[] => REGIONES.filter((r) => r.tramo === p.zona);
+export function elegirRegion(p: Partida, id: string): void {
+  if (p.pendientes[0]?.t !== "region" || !destinosRegion(p).some((r) => r.id === id)) throw new Error("No puedes ir ahí");
+  p.pendientes.shift(); p.region = id; p.mapa = crearZona(p.azar, region(id).mar); p.fila = -1; p.col = 0;
 }
 export const heroe = (p: Partida, id: string): Heroe => p.heroes.find((h) => h.id === id)!;
 export const rasgoGrupo = (p: Partida, r: keyof Rasgos): number => p.heroes.reduce((t, h) => t + (rasgosDe(h)[r] ?? 0), 0);
@@ -112,6 +126,52 @@ function subirNivel(p: Partida): void {
     h.nivel++; h.pg += vidaMax(h) - antes;
     p.pendientes.push({ t: "subir", heroe: h.id, puntos: 2 });
   }
+  if (NIVEL_LINAJE.includes(p.heroes[0].nivel)) for (const h of p.heroes) p.pendientes.push({ t: "linaje", heroe: h.id, opciones: opcionesLinaje(p, h) });
+}
+
+// ---------- Evolucionar: linajes y habilidades ----------
+export const NIVEL_LINAJE = [5, 8];
+/** Tres opciones: primero lo que te has ganado (tu forma final y lo que has absorbido) y el resto al azar. */
+export function opcionesLinaje(p: Partida, h: Heroe): string[] {
+  const tuyos = LINAJES.filter((x) => x.de && h.linajes.includes(x.de) && !h.linajes.includes(x.id));
+  const libres = LINAJES.filter((x) => !x.de && !h.linajes.includes(x.id));
+  const absorbidos = libres.filter((x) => x.bichos.some((b) => h.habilidades.includes(`e-${b}`)));
+  const r = [...tuyos, ...absorbidos].slice(0, 3);
+  while (r.length < 3) { const q = libres.filter((x) => !r.includes(x)); r.push(q[dado(p.azar, q.length) - 1]); }
+  return r.map((x) => x.id);
+}
+export function elegirLinaje(p: Partida, f: Faro, id: string): void {
+  const x = p.pendientes[0];
+  if (x?.t !== "linaje" || !x.opciones.includes(id)) throw new Error("Ese linaje no está");
+  const h = heroe(p, x.heroe), antes = vidaMax(h);
+  h.linajes.push(id); h.pg += Math.max(0, vidaMax(h) - antes);
+  ver(f, id); p.pendientes.shift();
+}
+export function linajeRecomendado(h: Heroe, ids: string[]): string {
+  const magica = h.clase === "mago";
+  const nota = (id: string): number => { const x = linaje(id)!, r = x.rasgos; return (x.de ? 20 : 0) + (magica ? (r.magia ?? 0) * 2 : (r.dano ?? 0) * 1.6 + (r.manada ?? 0)) + (r.pg ?? 0) * 0.35 + (r.resiste ?? 0) * 2 + (r.ca ?? 0) * 2.5 + (r.ultimo ?? 0) * 5 + (r.critico ?? 0) * 3; };
+  return [...ids].sort((a, b) => nota(b) - nota(a))[0];
+}
+export const EVOLUCIONES: { id: Mejora; nombre: string; texto: string; icono: number }[] = [
+  { id: "fuerza", nombre: "Más fuerte", texto: "+40 % de daño y de curación.", icono: 0 },
+  { id: "usos", nombre: "Más veces", texto: "+1 uso en cada combate.", icono: 6 },
+  { id: "hambre", nombre: "Con hambre", texto: "Cada vez que la usas recuperas 6 de vida.", icono: 26 },
+];
+/** A lo que no hace daño ni cura no le sirve ser «más fuerte». */
+const SIN_FUERZA = ["canto", "gritoGuerra", "ordenar", "pielPiedra", "e-cangrejo", "e-esqueleto"];
+export const evolucionesDe = (id: string): typeof EVOLUCIONES => EVOLUCIONES.filter((m) => m.id !== "fuerza" || !SIN_FUERZA.includes(id));
+export function evolucionar(p: Partida, m: Mejora): void {
+  const x = p.pendientes[0];
+  if (x?.t !== "evolucion" || !evolucionesDe(x.id).some((e) => e.id === m)) throw new Error("No hay nada que evolucionar");
+  const r = (heroe(p, x.heroe).rangos[x.id] ??= { n: 0, fuerza: 0, usos: 0, hambre: 0 });
+  r.n++; r[m]++; p.pendientes.shift();
+}
+/** La esencia de un jefe es para un solo héroe. */
+export function darEsencia(p: Partida, f: Faro, h: Heroe): void {
+  const x = p.pendientes[0];
+  if (x?.t !== "esencia") throw new Error("No hay esencia");
+  if (!h.habilidades.includes(x.id)) h.habilidades.push(x.id);
+  ver(f, x.id); p.pendientes.shift();
 }
 export function subirAtributo(p: Partida, a: Atributo): void {
   const x = p.pendientes[0];
@@ -199,7 +259,8 @@ export function olvidar(p: Partida, h: Heroe): boolean {
   if (p.ecos < PRECIO_OLVIDAR || h.nivel <= 3) return false;
   p.ecos -= PRECIO_OLVIDAR;
   h.atributos = crearHeroe(h.clase, h.id).atributos;
-  h.talentos = []; h.habilidades = []; h.pg = Math.min(h.pg, vidaMax(h));
+  h.talentos = []; h.habilidades = h.habilidades.filter((x) => x.startsWith("e-")); // lo absorbido ya es parte de ti
+  h.pg = Math.min(h.pg, vidaMax(h));
   for (let i = 3; i < h.nivel; i++) p.pendientes.push({ t: "subir", heroe: h.id, puntos: 2 });
   return true;
 }
@@ -321,8 +382,8 @@ export const ELITES: Mejorado[] = [
   { nombre: "inmortal", color: "#ffe27a", rasgos: { ultimo: 1, regenera: 4 } },
 ];
 /** Los números de la dificultad, todos juntos para poder ajustarlos midiendo con pruebas/travesias.ts. */
-export const RETO: Record<Dificultad, { vida: number; dano: number }> = { facil: { vida: 1.3, dano: 1.2 }, normal: { vida: 1.65, dano: 1.5 } };
-export const CRECE = { vida: 0.6, vidaJefe: 0.7, dano: 4 };
+export const RETO: Record<Dificultad, { vida: number; dano: number }> = { facil: { vida: 1.6, dano: 1.75 }, normal: { vida: 1.85, dano: 2 } };
+export const CRECE = { vida: 0.9, vidaJefe: 1.25, dano: 6 };
 export function nivelEnemigo(p: Partida): number { return 3 + p.zona * 2 + (p.fila >= 3 ? 1 : 0); }
 function reforzar(p: Partida, u: Unidad): void {
   const n = nivelEnemigo(p) - 3, jefe = u.tam > 1;
@@ -333,7 +394,7 @@ function reforzar(p: Partida, u: Unidad): void {
 }
 /** Monta el combate de la parada actual. Misma parada = mismo combate, aunque recargues. */
 export function combateDe(p: Partida): Combate {
-  const x = paradaActual(p)!, z = ZONAS[p.zona], a: Azar = { semilla: x.semilla + p.vidas };
+  const x = paradaActual(p)!, z = regionDe(p), a: Azar = { semilla: x.semilla + p.vidas };
   const al = <T,>(xs: T[]): T => xs[dado(a, xs.length) - 1];
   const objetos = OBJETOS.filter(() => dado(a, 4) > 1).map((o) => ({ ...o, y: o.x === 18 ? o.y : Math.min(7, Math.max(0, o.y + dado(a, 3) - 2)), x: o.x + (o.x < 18 ? dado(a, 3) - 2 : 0) }));
   const c = montarCombate(x.semilla ^ (p.vidas * 977), p.heroes.map((h, i) => unidadDe(h, SALIDA[i].x, SALIDA[i].y)), objetos,
@@ -343,7 +404,7 @@ export function combateDe(p: Partida): Combate {
     const u = crearUnidad(clase, `e${c.unidades.length}`, 0, 0, n ? n + 1 : undefined);
     reforzar(p, u);
     if (elite) {
-      u.pg = u.pgMax = Math.round(u.pgMax * 2.2); u.nombre = `${u.nombre} ${elite.nombre}`; u.aura = elite.color; u.rasgos = { ...elite.rasgos };
+      u.pg = u.pgMax = Math.round(u.pgMax * 2.2); u.nombre = `${u.nombre} ${elite.nombre}`; u.aura = elite.color; u.rasgos = { ...u.rasgos, ...elite.rasgos };
       u.ca += elite.ca ?? 0; u.guardiaMax += 1 + (elite.guardia ?? 0); u.mov += elite.mov ?? 0;
     }
     if (u.tam > 1) { u.x = 13; u.y = 3; c.unidades.push(u); return; }
@@ -363,11 +424,11 @@ export function combateDe(p: Partida): Combate {
   return c;
 }
 
-export interface Botin { ecos: number; subidas: number; recuperado: number; jefe: boolean; victoria?: boolean }
+export interface Botin { ecos: number; subidas: number; recuperado: number; jefe: boolean; victoria?: boolean; absorbidas: { heroe: string; id: string }[] }
 /** Ganar: reparte ecos, experiencia y objetos, y guarda cómo ha quedado cada héroe. */
 export function ganar(p: Partida, f: Faro, c: Combate): Botin {
   const x = paradaActual(p)!;
-  apuntar(p, c);
+  const absorbidas = apuntar(p, f, c);
   const base = { combate: 22, elite: 40, jefe: 80 }[x.tipo as "combate"] ?? 20;
   const ecos = conBono(p, base + p.zona * 8 + dado(p.azar, 8));
   p.ecos += ecos; p.combates++; p.hecha = true;
@@ -379,27 +440,37 @@ export function ganar(p: Partida, f: Faro, c: Combate): Botin {
   if (x.tipo === "jefe") {
     p.jefes++; p.perlas += 12 + p.zona * 6;
     darObjeto(p, 3);
+    const jefe = regionDe(p).jefe;
+    if (!f.vencidos.includes(jefe)) f.vencidos.push(jefe);
     f.atajo = Math.max(f.atajo, Math.min(2, p.zona + 1));
-    if (p.zona === ZONAS.length - 1) { victoria = true; p.fin = "victoria"; f.victorias++; p.pendientes = []; terminar(p, f); }
-    else { p.zona++; p.mapa = crearZona(p.azar); p.fila = -1; p.col = 0; p.refugio = { fila: -1, col: 0 }; descansarDelTodo(p, f); }
+    if (p.zona === TRAMOS - 1) { victoria = true; p.fin = "victoria"; f.victorias++; p.pendientes = []; terminar(p, f); }
+    else { p.pendientes.push({ t: "esencia", id: esenciaDe(jefe)! }, { t: "region" }); p.zona++; p.fila = -1; p.col = 0; p.refugio = { fila: -1, col: 0 }; descansarDelTodo(p, f); }
   }
   f.lejos = Math.max(f.lejos, lejos(p));
-  return { ecos, subidas, recuperado, jefe: x.tipo === "jefe", victoria };
+  return { ecos, subidas, recuperado, jefe: x.tipo === "jefe", victoria, absorbidas };
 }
-function apuntar(p: Partida, c: Combate): void {
+function apuntar(p: Partida, f: Faro, c: Combate): { heroe: string; id: string }[] {
+  const nuevas: { heroe: string; id: string }[] = [];
   for (const h of p.heroes) {
     const u = c.unidades.find((k) => k.id === h.id)!;
+    for (const id of u.aprendidos) if (!h.habilidades.includes(id)) { h.habilidades.push(id); ver(f, id); nuevas.push({ heroe: h.id, id }); }
+    // Lo que más usas es lo que evoluciona. Como mucho cuenta 2 usos por combate.
+    for (const [id, n] of Object.entries(u.usado)) {
+      h.usado[id] = (h.usado[id] ?? 0) + Math.min(2, n);
+      if (listaParaEvolucionar(h, id)) p.pendientes.push({ t: "evolucion", heroe: h.id, id });
+    }
     h.frascos = u.usos.pociones ?? 0;
     // Quien ha caído vuelve malherido, con un cuarto de su vida.
     h.pg = u.pg > 0 && !u.muerto ? Math.min(vidaMax(h), Math.max(u.pg, Math.round(vidaMax(h) * 0.25))) : Math.round(vidaMax(h) * 0.25);
   }
+  return nuevas;
 }
 /** Perder: si queda una oportunidad, vuelves a la última hoguera y tus ecos se quedan donde caíste. */
 export function perder(p: Partida, f: Faro): "refugio" | "fin" {
   p.vidas--;
   if (p.vidas > 0) { p.perdidos = { fila: p.fila, ecos: p.ecos }; p.ecos = 0; volver(p, f); return "refugio"; }
   p.fin = "derrota";
-  f.perdidos = p.ecos + (p.perdidos?.ecos ?? 0) > 0 ? { zona: p.zona, fila: p.fila, ecos: p.ecos + (p.perdidos?.ecos ?? 0) } : undefined;
+  f.perdidos = p.ecos + (p.perdidos?.ecos ?? 0) > 0 ? { zona: p.zona, region: p.region, fila: p.fila, ecos: p.ecos + (p.perdidos?.ecos ?? 0) } : undefined;
   terminar(p, f);
   return "fin";
 }

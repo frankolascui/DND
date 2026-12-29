@@ -82,8 +82,28 @@ function pasar(c: Combate, ev: Evento[]): void {
   empezarTurno(c, ev);
 }
 
+/** Un limo que muere se parte en dos crías. Las crías ya no se dividen. */
+function partirse(c: Combate, ev: Evento[]): void {
+  if (c.unidades.some((x) => x.tam > 1 && x.muerto)) return;
+  for (const m of c.unidades.filter((x) => x.clase === "limo" && x.muerto && !x.ultimoUsado)) {
+    m.ultimoUsado = true;
+    for (let i = 0; i < 2; i++) {
+      const u = nacer("limo", `s${++c.suma}`, m.x, m.y);
+      Object.assign(u, { nombre: "Limito", ultimoUsado: true, escala: 0.62, nivel: m.nivel, ca: m.ca, ataques: m.ataques.map((a) => ({ ...a, dano: [a.dano[0], 4, Math.floor(a.dano[2] / 2)] })) });
+      u.pg = u.pgMax = Math.max(4, Math.round(m.pgMax * 0.3)); u.guardiaMax = u.guardia = 0;
+      let sitio: Casilla | undefined, d = 99;
+      for (let y = 0; y < c.alto; y++) for (let x = 0; x < c.ancho; x++) { const k = Math.max(Math.abs(x - m.x), Math.abs(y - m.y)); if (k < d && cabe(c, u, { x, y })) { d = k; sitio = { x, y }; } }
+      if (!sitio) return;
+      u.x = sitio.x; u.y = sitio.y;
+      c.unidades.push(u); c.orden.push(u.id);
+      ev.push({ t: "aparece", id: u.id });
+    }
+  }
+}
+
 export function comprobarFin(c: Combate, ev: Evento[]): void {
   if (c.fin) return;
+  partirse(c, ev);
   const jefe = c.unidades.find((u) => u.tam > 1);
   if ((jefe && jefe.muerto) || !vivos(c, "enemigos").length) c.fin = "heroes";
   else if (!vivos(c, "heroes").length && !c.ultimaAccion.length) c.fin = "enemigos";
@@ -282,7 +302,7 @@ function seguirSiHaCaido(c: Combate, ev: Evento[]): void {
 function refuerzos(c: Combate, ev: Evento[]): void {
   for (const j of c.unidades.filter((x) => x.tam > 1 && x.fase === 2 && enPie(x) && !x.ultimoUsado)) {
     j.ultimoUsado = true;
-    const clase = j.clase === "reyCangrejo" ? "cangrejo" : j.clase === "leviatan" ? "medusa" : undefined;
+    const clase = ({ reyCangrejo: "cangrejo", leviatan: "medusa", reyLimo: "limo", shogun: "kitsune", dragon: "esqueleto" } as Partial<Record<Clase, Clase>>)[j.clase];
     for (let i = 0; clase && i < 2; i++) {
       const u = nacer(clase, `s${++c.suma}`, 0, 0, undefined);
       u.pg = u.pgMax = Math.max(6, Math.round(u.pgMax * 0.6)); u.nivel = j.nivel;
@@ -311,9 +331,9 @@ function usarLegal(c: Combate, ev: Evento[], u: Unidad, acc: Extract<Accion, { t
   } else if (p.apunta !== "yo") {
     if (!acc.casilla || !o.casillas.some((q) => misma(q, acc.casilla!))) throw new Error("Esa casilla no vale");
   }
-  c.repite = !!acc.inspirado;
+  c.repite = !!acc.inspirado; c.parar = u.bando === "enemigos" ? acc.parar : undefined;
   usarPoder(c, ev, u, p, acc.objetivo, acc.casilla, acc.heroico, ventaja);
-  c.repite = false;
+  c.repite = false; c.parar = undefined;
   refuerzos(c, ev);
   if (p.id === "ayudar") ganarImpetu(c, ev, u);
 }
