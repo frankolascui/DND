@@ -103,6 +103,7 @@ export interface OpcionesDano { critico?: boolean; origen?: Unidad }
 export function danar(c: Combate, ev: Evento[], o: Unidad, cantidad: number, tipo: TipoDano, op: OpcionesDano = {}): number {
   if (o.muerto || c.fin) return 0;
   let n = Math.max(0, Math.floor(cantidad));
+  if (o.bando === "heroes" && c.danoAHeroes < 1 && n > 0) n = Math.max(1, Math.round(n * c.danoAHeroes));
   if (o.resiste.includes(tipo)) n = Math.floor(n / 2);
   if (o.vulnerable.includes(tipo)) n *= 2;
 
@@ -278,10 +279,6 @@ export function atacar(c: Combate, ev: Evento[], a: Unidad, o: Unidad, at: Ataqu
       ev.push({ t: "texto", texto: "Ataque furtivo." });
     }
   }
-  // Ímpetu: por un crítico, o por golpear a quien acaba de golpear un compañero.
-  const g = c.ultimoGolpe;
-  if (critico || (g && g.objetivo === o.id && g.heroe !== a.id && g.ronda === c.ronda)) ganarImpetu(c, ev, a);
-  if (a.bando === "heroes") c.ultimoGolpe = { heroe: a.id, objetivo: o.id, ronda: c.ronda };
   const hecho = danar(c, ev, o, dano, at.tipo, { critico: golpeCritico, origen: a });
   if (golpeCritico) interrumpir(c, ev, o);
   // Centinela, "Conmigo": quien recibe un golpe de la Guerrera queda marcado.

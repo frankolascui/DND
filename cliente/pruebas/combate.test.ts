@@ -139,16 +139,19 @@ describe("reglas", () => {
 });
 
 describe("combate épico", () => {
-  it("el golpe conjunto gasta todo el Ímpetu y solo se hace una vez", () => {
+  it("el golpe conjunto gasta todo el Ímpetu y se puede repetir al llenarlo otra vez", () => {
     const c = turnoDe("guerrera", "coloso");
     c.impetu = 6;
     pon(c, "guerrera", 12, 4); pon(c, "mago", 9, 4);
     const ev = aplicar(c, { t: "conjunto", aliado: "mago", objetivo: "e1" });
     expect(ev.some((e) => e.t === "conjunto" && e.nombre === "Acero ardiente")).toBe(true);
-    expect(c.conjuntoUsado).toBe(true);
+    expect(c.conjuntos).toBe(1);
+    expect(() => aplicar(c, { t: "conjunto", aliado: "picaro", objetivo: "e1" })).toThrow();
     expect(u(c, "mago").pierdeAccion).toBe(true);
     c.impetu = 6; u(c, "guerrera").turno.acciones = 1;
-    expect(() => aplicar(c, { t: "conjunto", aliado: "picaro", objetivo: "e1" })).toThrow();
+    pon(c, "picaro", 9, 5);
+    aplicar(c, { t: "conjunto", aliado: "picaro", objetivo: "e1" });
+    expect(c.conjuntos).toBe(2);
   });
   it("a mitad de vida el jefe cambia de fase y aparecen brasas", () => {
     const c = crearCombate("coloso", 3), ev: Evento[] = [];

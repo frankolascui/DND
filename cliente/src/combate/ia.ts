@@ -13,7 +13,7 @@ import type { Accion, Casilla, Combate, Unidad } from "./tipos";
 const FIN: Accion = { t: "fin" };
 
 /** ¿Es peligroso quedarse en `p`? (zona roja o lava) */
-function peligro(c: Combate, u: Unidad, p: Casilla): boolean {
+export function peligro(c: Combate, u: Unidad, p: Casilla): boolean {
   const roja = !!c.anuncio && c.anuncio.de !== u.id && ocupa(u, p).some((q) => c.anuncio!.casillas.some((z) => misma(z, q)));
   const lava = u.clase !== "ascua" && u.clase !== "coloso" && c.lava.some((z) => misma(z, p));
   return roja || lava;
@@ -118,7 +118,7 @@ export function decidirHeroe(c: Combate, u: Unidad): Accion {
   if (enUltimaAccion(c)) return ultima(c, u, malos);
 
   // Golpe conjunto: contra el jefe, y mejor si interrumpe algo.
-  if (c.impetu >= IMPETU_MAX && !c.conjuntoUsado && u.turno.acciones > 0) {
+  if (c.impetu >= IMPETU_MAX && u.turno.acciones > 0) {
     const o = malos.find((m) => m.tam > 1) ?? malos[0];
     const b = parejas(c, u, o)[0];
     if (b) return { t: "conjunto", aliado: b.id, objetivo: o.id };
@@ -158,7 +158,7 @@ export function decidirHeroe(c: Combate, u: Unidad): Accion {
     if (puede("esquivar")) return { t: "poder", poder: "esquivar" };
   }
   // 4. ¡Ahora!, si sobra Ímpetu y no estamos ahorrando para el golpe conjunto.
-  if (c.conjuntoUsado && c.impetu >= COSTE.ahora) {
+  if (c.conjuntos > 0 && c.impetu >= COSTE.ahora && c.impetu < 5) {
     for (const x of vivos(c, "heroes")) {
       const o = x.id !== u.id ? objetivosAhora(c, x)[0] : undefined;
       if (o) return { t: "ahora", aliado: x.id, objetivo: o.id };
@@ -194,7 +194,7 @@ function mejorAtaque(c: Combate, u: Unidad, malos: Unidad[]): Accion | undefined
       } else if (p.id === "proyectil") n = 10.5;
       if (p.espacio) n *= o.tam > 1 ? 1 : 0.6;           // los hechizos caros, para el jefe
       n += (1 - o.pg / o.pgMax) * 3 + (o.pg <= n ? 4 : 0) + (o.tam > 1 ? 1 : 0);
-      if (n > max) { max = n; mejor = { t: "poder", poder: p.id, objetivo: id, heroico: !!at && c.conjuntoUsado && c.impetu >= COSTE.heroico }; }
+      if (n > max) { max = n; mejor = { t: "poder", poder: p.id, objetivo: id, heroico: false }; }
     }
   }
   return mejor;

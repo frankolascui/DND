@@ -11,8 +11,8 @@ import { sonido } from "./sonido";
 import type { Casilla, Combate, Evento, GolpeAnunciado } from "../tipos";
 
 type Tirada = Extract<Evento, { t: "tirada" }>;
-const ANCHO = 640, ALTO = 360;
 const PALABRA: Record<string, [string, string]> = { ataque: ["acierta", "falla"], "salvación": ["se salva", "no se salva"], prueba: ["lo consigue", "no lo consigue"] };
+const MUNDO = 640; // ancho del tablero en píxeles
 const COLOR_DANO: Record<string, number> = {
   fuego: 0xffa040, "frío": 0x9fe0ff, fuerza: 0xd0a8ff, radiante: 0xffe89a, contundente: 0xfff0d8, cortante: 0xfff0d8, perforante: 0xfff0d8,
 };
@@ -20,11 +20,16 @@ const COLOR_DANO: Record<string, number> = {
 export interface Pantalla {
   /** El HUD escucha para cambiar vida, Ímpetu, orden y registro. */
   alEvento(e: Evento): void;
-  registrar(linea: string): void;
 }
 
 export class Animador {
   velocidad = 1;
+  tocar = true;                          // el jugador lanza sus dados con el dedo
+  ancho = 640; alto = 360;               // tamaño de la pantalla
+  vista = { x: 0, y: 0, w: 640, h: 292 }; // parte de la pantalla por la que se ve el tablero
+  panel = 0;                             // de pie: dónde empieza el panel de abajo (0 si está tumbado)
+  /** Si hay un dado esperando, tocar la pantalla lo lanza. */
+  alTocar?: () => void;
   temblor = true;
   figuras = new Map<string, Figura>();
   anuncio?: GolpeAnunciado;
@@ -35,6 +40,22 @@ export class Animador {
 
   constructor(private s: Phaser.Scene, private c: Combate, private mundo: Phaser.GameObjects.Layer,
     private encima: Phaser.GameObjects.Layer, private pantalla: Pantalla) {}
+
+  // ---------- cámara ----------
+  private camara = { x: 320, zoom: 1 };
+  /** Lleva la cámara a un punto. De pie no cabe todo el tablero, así que hace falta. */
+  enfocar(x: number, zoom = 1, y = 164, ms = 260): Promise<void> {
+    const cam = this.s.cameras.main;
+    if (Math.abs(this.camara.x - x) < 6 && this.camara.zoom === zoom) return Promise.resolve();
+    this.camara = { x, zoom };
+    const t = ms / this.velocidad;
+    if (zoom === 1) cam.pan(x, this.vista.h > 300 ? 155 : 164, t, "Sine.easeInOut", true); else cam.pan(x, y, t, "Sine.easeInOut", true);
+    cam.zoomTo(zoom, t, "Sine.easeInOut", true);
+    return this.vista.w >= MUNDO && zoom === 1 ? Promise.resolve() : this.espera(ms * 0.8);
+  }
+  /** El jugador arrastra el tablero con el dedo. */
+  arrastrar(dx: number): void { const cam = this.s.cameras.main; cam.scrollX -= dx; this.camara = { x: -999, zoom: 1 }; }
+  private entre(a: Figura, b?: Figura): number { return b && Math.abs(b.sprite.x - a.sprite.x) < this.vista.w - 50 ? (a.sprite.x + b.sprite.x) / 2 : (b ?? a).sprite.x; }
 
   // ---------- utilidades ----------
   espera(ms: number): Promise<void> {
@@ -109,7 +130,7 @@ export class Animador {
     for (const u of this.c.unidades) this.figuras.set(u.id, crear(u));
     // Ascuas flotando siempre en el aire: la sala nunca está del todo quieta.
     this.brasas = this.s.add.particles(0, 0, "particulas", {
-      frame: [0, 0, 1], tint: [0xffaa46, 0xff6e28, 0xffe28c], x: { min: 180, max: ANCHO }, y: { min: 180, max: 320 },
+      frame: [0, 0, 1], tint: [0xffaa46, 0xff6e28, 0xffe28c], x: { min: 180, max: MUNDO }, y: { min: 180, max: 320 },
       speedY: { min: -26, max: -8 }, speedX: { min: -8, max: 8 }, lifespan: { min: 2500, max: 5000 }, alpha: { start: 0.9, end: 0 }, frequency: 130,
     }).setDepth(480);
     this.mundo.add(this.brasas);
@@ -123,9 +144,14 @@ export class Animador {
 
   // ---------- reproducir ----------
   async reproducir(ev: Evento[]): Promise<void> {
+    this.yaTiro = false;
     for (let i = 0; i < ev.length; i++) {
       const e = ev[i];
       this.pantalla.alEvento(e);
+      if (e.t === "turno") { const f = this.f(e.id); if (!f.muerta) await this.enfocar(f.sprite.x); }
+      if (e.t === "mover" && e.modo !== "empujado") await this.enfocar((this.f(e.id).sprite.x + this.f(e.id).punto(e.ruta[e.ruta.length - 1]).x) / 2);
+      if (e.t === "gesto" && e.poder !== "anunciar") { const f = this.f(e.id), o = e.objetivo ? this.f(e.objetivo) : undefined; await this.enfocar(this.entre(f, o)); }
+      if (e.t === "anuncio" || e.t === "golpeAnunciado") { const k = e.golpe.casillas; await this.enfocar(k.reduce((t, p) => t + this.centroDe(p).x, 0) / Math.max(1, k.length)); }
       switch (e.t) {
         case "mover": await this.mover(e.id, e.ruta, e.modo); break;
         case "gesto": await this.gesto(e, ev[i + 1]?.t === "tirada" ? ev[i + 1] as Tirada : undefined); break;
@@ -284,53 +310,68 @@ export class Animador {
   }
 
   // ---------- dados ----------
+  private yaTiro = false;                // en cada acción solo se lanza a mano el primer dado
+  /** Texto grande centrado que encoge si no cabe. */
+  private titular(y: number, t: string, color: number, escala: number, fuente = "gotica"): Phaser.GameObjects.BitmapText {
+    const x = texto(this.s, this.ancho / 2, y, t, color, fuente).setOrigin(0.5).setDepth(852);
+    let k = escala;
+    while (k > 1 && x.width * k > this.ancho - 12) k--;
+    return x.setScale(k);
+  }
   private quitarDados(): void { this.dadosVivos.forEach((d) => d.destroy()); this.dadosVivos = []; }
 
   private async tirada(e: Tirada): Promise<void> {
     this.quitarDados();
-    const f = this.f(e.id);
-    const grande = !!e.decisiva;
-    const hoja = grande ? "dadoGrande" : "dado";
-    const paso = grande ? 74 : 38;
-    const n = e.dados.length;
-    const cx = grande ? ANCHO / 2 : Phaser.Math.Clamp(f.sprite.x, 60, ANCHO - 60);
-    const cy = grande ? 190 : Phaser.Math.Clamp(f.cima.y - 22, 62, 260);
-    const capa = this.encima;
+    const f = this.f(e.id), heroe = f.unidad.bando === "heroes";
+    const mano = this.tocar && heroe && e.que === "ataque" && !this.yaTiro;   // este dado lo lanza el jugador
+    if (heroe && e.que === "ataque") this.yaTiro = true;
+    const grande = !!e.decisiva || mano, capa = grande ? this.encima : this.mundo, W = this.ancho;
+    const hoja = grande ? "dadoGrande" : "dado", paso = grande ? 80 : 38, n = e.dados.length, cam = this.s.cameras.main;
+    // Los dados grandes van en la pantalla; los pequeños, encima de quien tira.
+    const cx = grande ? W / 2 : Phaser.Math.Clamp(f.sprite.x, cam.worldView.x + 50, cam.worldView.right - 50);
+    const P = grande ? this.panel : 0, e2 = P && this.alto - P > 284 ? 1.5 : 1, extra = e2 > 1 ? 12 : 0;   // de pie, el dado gira en el panel, sin tapar la pelea
+    const cy = P ? P + (e2 > 1 ? 160 : 156) : grande ? this.vista.y + this.vista.h * 0.52 : Phaser.Math.Clamp(f.cima.y - 20, cam.worldView.y + 24, 260);
     const cosas: Phaser.GameObjects.GameObject[] = [];
+    const pon = <T extends Phaser.GameObjects.GameObject>(o: T): T => { capa.add(o); cosas.push(o); return o; };
     if (grande) {
-      const velo = this.s.add.rectangle(0, 0, ANCHO, ALTO, 0x05030a, 0.6).setOrigin(0).setDepth(700);
-      capa.add(velo); cosas.push(velo);
-      const t = texto(this.s, cx, cy - 72, e.nombre, 0xffd76a, "gotica").setOrigin(0.5).setScale(2).setDepth(702);
-      capa.add(t); cosas.push(t);
+      if (P) pon(this.s.add.rectangle(5, P + 68, W - 10, this.alto - P - 73, 0x15101e).setOrigin(0).setDepth(850));
+      else pon(this.s.add.rectangle(this.vista.x, this.vista.y, this.vista.w, this.vista.h, 0x05030a, 0.5).setOrigin(0).setDepth(700));
+      pon(this.titular(cy - 76, e.nombre, 0xffd76a, 2));
     }
-    const base = f.unidad.bando === "heroes" ? 0 : 8;
-    const dados = e.dados.map((_, i) => {
-      const d = this.s.add.image(cx + (i - (n - 1) / 2) * paso, cy - 14, hoja, base).setDepth(701);
-      capa.add(d); cosas.push(d);
-      return d;
-    });
+    const base = heroe ? 0 : 8;
+    const dados = e.dados.map((_, i) => pon(this.s.add.image(cx + (i - (n - 1) / 2) * paso * e2, cy, hoja, base).setScale(e2).setDepth(851)));
     this.dadosVivos = cosas;
+    if (mano) {
+      const t = pon(this.titular(cy + 62 + extra, "¡Toca para tirar!", 0xffffff, 2, "letra"));
+      const late = this.s.tweens.add({ targets: dados, scale: e2 * 1.12, duration: 260, yoyo: true, repeat: -1 });
+      // Si no lo toca en unos segundos, se lanza solo: el juego nunca se queda parado.
+      await new Promise<void>((si) => { const id = setTimeout(si, 3500); this.alTocar = () => { clearTimeout(id); si(); }; });
+      this.alTocar = undefined; late.stop(); dados.forEach((d) => d.setScale(e2)); t.destroy();
+    }
     sonido.dado();
-    const vueltas = grande ? 12 : 6;
+    const vueltas = grande ? 10 : 5;
     for (let v = 0; v < vueltas; v++) {
-      dados.forEach((d, i) => { d.setFrame(base + ((v + i * 3) % 7)); d.y = cy - Math.abs(Math.sin((v / vueltas) * Math.PI * 1.5)) * (grande ? 26 : 13); });
-      await this.espera(grande ? 60 + v * 6 : 42);
+      dados.forEach((d, i) => { d.setFrame(base + ((v + i * 3) % 7)); d.y = cy - Math.abs(Math.sin((v / vueltas) * Math.PI * 1.5)) * (grande ? 30 : 13); });
+      await this.espera(grande ? 38 + v * 6 : 38);
     }
     dados.forEach((d, i) => {
       d.y = cy;
       const v = e.dados[i], oro = v === 20 && v === e.usado;
       d.setFrame((oro ? 16 : base) + 7);
-      const t = texto(this.s, d.x + (grande ? 0 : 0), cy + (grande ? 2 : 1), String(v), v === 1 ? 0xff9a8a : 0xfff7e0, "letra").setOrigin(0.5).setScale(grande ? 2 : 1).setDepth(703);
-      capa.add(t); cosas.push(t);
+      const t = pon(texto(this.s, d.x, cy + (grande ? 2 : 1), String(v), v === 1 ? 0xff9a8a : 0xfff7e0).setOrigin(0.5).setScale(grande ? 2 * e2 : 1).setDepth(853));
       if (v !== e.usado || (n > 1 && i > 0 && e.dados[0] === e.dados[1])) { d.setAlpha(0.35); t.setAlpha(0.35); }
+      if (grande && v === e.usado) for (const o of [d, t]) this.s.tweens.add({ targets: o, scale: { from: o.scale * 1.5, to: o.scale }, duration: 160 });
     });
-    const cuenta = e.que === "muerte" ? (e.exito ? "Aguanta" : "Fallo")
-      : `${e.total} contra ${e.contra}: ${e.critico ? "¡crítico!" : PALABRA[e.que][e.exito ? 0 : 1]}`;
-    const r = texto(this.s, cx, cy + (grande ? 52 : 25), cuenta, e.exito ? 0xaef0a0 : 0xffa090).setOrigin(0.5).setScale(grande ? 2 : 1).setDepth(703);
-    capa.add(r); cosas.push(r);
-    const signo = e.mod >= 0 ? "+" : "-";
-    this.pantalla.registrar(`${f.unidad.nombre} · ${e.nombre}: ${e.usado}${e.que === "muerte" ? "" : ` ${signo} ${Math.abs(e.mod)} = ${e.total} contra ${e.contra}`}${e.critico ? " ¡Crítico!" : ""}`);
-    await this.espera(grande ? 900 : e.critico ? 380 : 300);
+    if (grande) {
+      const bien = e.exito ? (e.critico ? "¡CRÍTICO!" : "¡Acierto!") : "Fallo...";
+      const r = pon(this.titular(cy + 60 + extra, bien, e.critico ? 0xffd76a : e.exito ? 0xaef0a0 : 0xffa090, 3, "letra"));
+      this.s.tweens.add({ targets: r, scale: { from: r.scale * 1.4, to: r.scale }, duration: 140 });
+      pon(this.titular(cy + 88 + extra, `${e.usado} ${e.mod >= 0 ? "+" : "-"} ${Math.abs(e.mod)} = ${e.total}   (hacía falta ${e.contra})`, 0xd8cfe0, 1, "letra"));
+      if (e.exito) sonido.impetu(); else sonido.fallo();
+    } else if (e.que !== "ataque") {
+      pon(texto(this.s, cx, cy + 25, PALABRA[e.que === "muerte" ? "salvación" : e.que][e.exito ? 0 : 1], e.exito ? 0xaef0a0 : 0xffa090).setOrigin(0.5).setDepth(703));
+    }
+    await this.espera(mano ? 620 : grande ? 800 : 240);
     if (grande) this.quitarDados();
 
     const p = this.pendiente;
@@ -341,7 +382,7 @@ export class Animador {
   private async fallo(id: string): Promise<void> {
     const f = this.f(id);
     sonido.fallo();
-    this.numero(f.cima.x, f.cima.y + 14, "Falla", 0xc8c0d0);
+    this.numero(f.cima.x, f.cima.y + 14, "¡Falla!", 0xc8c0d0);
     const x = f.sprite.x;
     if (!f.caida && f.unidad.tam === 1) { await this.mueve(f.sprite, { x: x - f.lado * 8 }, 70); await this.mueve(f.sprite, { x }, 90); }
     await this.espera(120);
@@ -357,7 +398,7 @@ export class Animador {
     else this.particulas(x, y, 0, [0xd8443c, 0xff8a7a], e.critico ? 22 : 10, 110, 400, 260);
     this.numero(f.cima.x, f.cima.y + (jefe ? 60 : 16), String(e.cantidad), COLOR_DANO[e.tipo] ?? 0xffffff, e.critico);
     f.sprite.setTintFill(0xffffff);
-    if (e.critico) { sonido.critico(); this.agita(0.012, 260); this.aviso("¡Crítico!", 0xffd76a); } else { sonido.golpe(); this.agita(0.003, 90); }
+    if (e.critico) { sonido.critico(); this.agita(0.012, 260); this.numero(f.cima.x, f.cima.y - 8, "¡Crítico!", 0xffd76a); } else { sonido.golpe(); this.agita(0.003, 90); }
     await this.espera(e.critico ? 150 : 50);     // la imagen se congela un instante
     f.sprite.clearTint();
     if (!f.caida) f.pose("dolor");
@@ -384,7 +425,6 @@ export class Animador {
     await this.espera(200);
     f.caida = true; f.quieto(); f.colocar();
     this.particulas(f.sprite.x, f.sprite.y, 2, 0x8a8098, 10, 40, 500, -10);
-    this.pantalla.registrar(`${f.unidad.nombre} cae a 0 de vida.`);
     await this.espera(350);
   }
 
@@ -393,11 +433,14 @@ export class Animador {
     f.limpiar();
     if (f.unidad.tam > 1) return this.muerteDelJefe(f);
     if (f.unidad.bando === "heroes") { f.pg = 0; f.caida = true; f.sprite.setTint(0x6a6478); f.quieto(); this.numero(f.cima.x, f.cima.y, "Muere", 0xff9a8a); await this.espera(500); f.colocar(); return; }
-    sonido.explosion();
+    await this.enfocar(f.centro.x, 1.35, f.centro.y, 110);
+    this.numero(f.cima.x, f.cima.y + 6, "¡K.O.!", 0xffd76a, true);
+    sonido.explosion(); this.agita(0.008, 200);
     this.efecto("explosion", f.centro.x, f.centro.y, { escala: f.unidad.clase === "ascua" ? 0.9 : 0.6 });
     this.particulas(f.centro.x, f.centro.y, 5, [0xc4aab0, 0x8a7a90, 0x6a5a70], 26, 160, 800, 360);
     f.destruir();
-    await this.espera(260);
+    await this.espera(300);
+    await this.enfocar(f.centro.x);
   }
 
   private async muerteDelJefe(f: Figura): Promise<void> {
@@ -420,10 +463,11 @@ export class Animador {
 
   // ---------- momentos grandes ----------
   aviso(t: string, color: number, sobre?: Figura): void {
-    const p = sobre ? { x: sobre.cima.x, y: sobre.cima.y - 8 } : { x: ANCHO / 2, y: 100 };
-    const a = texto(this.s, p.x, p.y, t, color, "gotica").setOrigin(0.5).setScale(sobre ? 1 : 3).setDepth(710);
-    this.encima.add(a);
-    this.s.tweens.add({ targets: a, scale: sobre ? 1 : 2, duration: 140 / this.velocidad, ease: "Quad.Out" });
+    const p = sobre ? { x: sobre.cima.x, y: sobre.cima.y - 8 } : { x: this.ancho / 2, y: this.vista.y + 74 };
+    const a = sobre ? texto(this.s, p.x, p.y, t, color, "gotica").setOrigin(0.5).setDepth(710) : this.titular(p.y, t, color, 3).setDepth(710);
+    (sobre ? this.mundo : this.encima).add(a);
+    const k = a.scale; a.setScale(k * 1.5);
+    this.s.tweens.add({ targets: a, scale: k, duration: 140 / this.velocidad, ease: "Quad.Out" });
     this.s.tweens.add({ targets: a, alpha: 0, delay: 700 / this.velocidad, duration: 250 / this.velocidad, onComplete: () => a.destroy() });
   }
 
@@ -433,7 +477,6 @@ export class Animador {
     this.anuncio = g;
     sonido.aviso(); this.agita(0.003, 300);
     this.aviso(g.nombre, 0xff6a5a);
-    this.pantalla.registrar(`${f.unidad.nombre} prepara ${g.nombre}. Salid de lo rojo o interrumpidlo.`);
     await this.espera(900);
   }
 
@@ -474,7 +517,6 @@ export class Animador {
     f.fase2();
     f.pose("prepara");
     this.aviso("El suelo se abre", 0xff8a3a);
-    this.pantalla.registrar("La sala arde: no pises las grietas.");
     for (const l of lava) { this.ponerLava(l); await this.espera(60); }
     await this.espera(700);
     f.quieto();
@@ -519,27 +561,29 @@ export class Animador {
     const a = this.f(e.a), b = this.f(e.b), o = this.f(e.objetivo);
     sonido.conjunto();
     const s = this.s, capa = this.encima;
-    const velo = s.add.rectangle(0, 0, ANCHO, ALTO, 0x05030a, 0).setOrigin(0).setDepth(720);
+    const velo = s.add.rectangle(0, 0, this.ancho, this.alto, 0x05030a, 0).setOrigin(0).setDepth(720);
     const COLOR: Record<string, number> = { guerrera: 0x8a2433, picaro: 0x2f5a44, mago: 0x2f4590, clerigo: 0x8a6a2c };
-    const franja = (y: number, c: number) => s.add.polygon(ANCHO / 2, y, [0, 26, ANCHO, 0, ANCHO, 84, 0, 110], c, 0.95).setDepth(721);
-    const f1 = franja(105, COLOR[a.unidad.clase]), f2 = franja(235, COLOR[b.unidad.clase]);
+    const W = this.ancho, medio = this.panel ? this.vista.y + this.vista.h / 2 : this.alto / 2, sep = this.panel ? 78 : 65;
+    const franja = (y: number, c: number) => s.add.polygon(W / 2, y, [0, 26, W, 0, W, 84, 0, 110], c, 0.95).setDepth(721);
+    const f1 = franja(medio - sep - 10, COLOR[a.unidad.clase]), f2 = franja(medio + sep - 10, COLOR[b.unidad.clase]);
     const pose = (u: Figura) => (u.unidad.clase === "mago" || u.unidad.clase === "clerigo" ? 13 : u.unidad.clase === "guerrera" ? 0 : 8);
     // Recortamos la mitad de arriba del cuerpo y la ampliamos: es el primer plano.
-    const g1 = s.add.image(-200, 110, a.unidad.clase, pose(a)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.45, 0.32);
-    const g2 = s.add.image(ANCHO + 200, 240, b.unidad.clase, pose(b)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.55, 0.32).setFlipX(true);
-    const t = texto(s, ANCHO / 2, 172, e.nombre, 0xffe9a8, "gotica").setOrigin(0.5).setScale(4).setAlpha(0).setDepth(724);
+    const g1 = s.add.image(-200, medio - sep - 5, a.unidad.clase, pose(a)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.45, 0.32);
+    const g2 = s.add.image(W + 200, medio + sep - 5, b.unidad.clase, pose(b)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.55, 0.32).setFlipX(true);
+    const t = this.titular(medio - 8, e.nombre, 0xffe9a8, 3).setAlpha(0).setDepth(724), k = t.scale;
+    t.setScale(k * 1.6);
     capa.add([velo, f1, f2, g1, g2, t]);
-    f1.x -= ANCHO; f2.x += ANCHO;
+    f1.x -= this.ancho; f2.x += this.ancho;
     void this.mueve(velo, { fillAlpha: 0.75 }, 150);
-    void this.mueve(f1, { x: ANCHO / 2 }, 220, "Quad.Out"); void this.mueve(f2, { x: ANCHO / 2 }, 220, "Quad.Out");
-    void this.mueve(g1, { x: 190 }, 300, "Quad.Out"); await this.mueve(g2, { x: 450 }, 300, "Quad.Out");
-    void this.mueve(g1, { x: 215 }, 900); void this.mueve(g2, { x: 425 }, 900);
-    void this.mueve(t, { alpha: 1, scale: 3 }, 180, "Back.Out");
+    void this.mueve(f1, { x: this.ancho / 2 }, 220, "Quad.Out"); void this.mueve(f2, { x: this.ancho / 2 }, 220, "Quad.Out");
+    void this.mueve(g1, { x: W * 0.3 }, 300, "Quad.Out"); await this.mueve(g2, { x: W * 0.7 }, 300, "Quad.Out");
+    void this.mueve(g1, { x: W * 0.3 + 25 }, 900); void this.mueve(g2, { x: W * 0.7 - 25 }, 900);
+    void this.mueve(t, { alpha: 1, scale: k }, 180, "Back.Out");
     this.agita(0.006, 200);
     await this.espera(950);
     await this.mueve([velo, f1, f2, g1, g2, t], { alpha: 0 }, 160);
     [velo, f1, f2, g1, g2, t].forEach((x) => x.destroy());
-    this.enConjunto = { a, b, o };
+    await this.enfocar(o.sprite.x, 1.25, o.centro.y);
     // El golpe en sí se ve tras la tirada, junto al daño.
     a.mirar(o.sprite.x - a.sprite.x); b.mirar(o.sprite.x - b.sprite.x);
     const xa = a.sprite.x, ya = a.sprite.y, xb = b.sprite.x, yb = b.sprite.y;
@@ -553,25 +597,24 @@ export class Animador {
     await this.espera(200);
     void this.mueve(a.sprite, { x: xa, y: ya }, 260, "Quad.Out"); await this.mueve(b.sprite, { x: xb, y: yb }, 260, "Quad.Out");
     a.quieto(); b.quieto(); a.colocar(); b.colocar();
-    this.enConjunto = undefined;
+    await this.enfocar(o.sprite.x);
   }
-  private enConjunto?: { a: Figura; b: Figura; o: Figura };
 
   /** Bandas negras y nombre del jefe al empezar. */
   async entradaDelJefe(id: string): Promise<void> {
     const f = this.f(id), s = this.s, capa = this.encima;
-    const b1 = s.add.rectangle(0, -40, ANCHO, 40, 0).setOrigin(0).setDepth(730), b2 = s.add.rectangle(0, ALTO, ANCHO, 60, 0).setOrigin(0).setDepth(730);
-    const t = texto(s, ANCHO / 2, 330, f.unidad.nombre, 0xffd76a, "gotica").setOrigin(0.5).setScale(3).setAlpha(0).setDepth(731);
+    const b1 = s.add.rectangle(0, -40, this.ancho, 40, 0).setOrigin(0).setDepth(730), b2 = s.add.rectangle(0, this.alto, this.ancho, 60, 0).setOrigin(0).setDepth(730);
+    const t = this.titular(this.vista.y + this.vista.h - 26, f.unidad.nombre, 0xffd76a, 3).setAlpha(0).setDepth(731);
     capa.add([b1, b2, t]);
-    void this.mueve(b1, { y: 0 }, 300); await this.mueve(b2, { y: ALTO - 60 }, 300);
+    void this.mueve(b1, { y: 0 }, 300); await this.mueve(b2, { y: this.alto - 60 }, 300);
     f.pose("prepara"); sonido.rugido(); this.agita(0.009, 900);
-    s.cameras.main.pan(f.sprite.x, f.sprite.y - 90, 500 / this.velocidad, "Quad.easeOut"); s.cameras.main.zoomTo(1.5, 500 / this.velocidad, "Quad.easeOut");
+    void this.enfocar(f.sprite.x, 1.5, f.sprite.y - 90, 500);
     await this.mueve(t, { alpha: 1 }, 400);
     await this.espera(1000);
-    s.cameras.main.pan(ANCHO / 2, ALTO / 2, 400 / this.velocidad); s.cameras.main.zoomTo(1, 400 / this.velocidad);
+    void this.enfocar(f.sprite.x);
     f.quieto();
     void this.mueve(t, { alpha: 0 }, 250);
-    void this.mueve(b1, { y: -40 }, 350); await this.mueve(b2, { y: ALTO }, 350);
+    void this.mueve(b1, { y: -40 }, 350); await this.mueve(b2, { y: this.alto }, 350);
     [b1, b2, t].forEach((x) => x.destroy());
   }
 }

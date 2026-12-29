@@ -66,6 +66,7 @@ export interface Encuentro {
   id: string; nombre: string; texto: string;
   enemigos: [Clase, number, number][];
   objetos: Omit<ObjetoEscenario, "usado">[];
+  vida?: number;                         // multiplica la vida de los enemigos
 }
 
 export const ANCHO = 20, ALTO = 8;
@@ -80,6 +81,10 @@ const OBJETOS: Encuentro["objetos"] = [
 
 export const ENCUENTROS: Encuentro[] = [
   {
+    id: "entrenamiento", nombre: "Entrenamiento", texto: "Tres cascotes. Empieza aquí.",
+    enemigos: [["cascote", 9, 2], ["cascote", 9, 4], ["cascote", 11, 5]], objetos: OBJETOS,
+  },
+  {
     id: "escaramuza", nombre: "Escaramuza", texto: "Cuatro cascotes y dos ascuas. Para aprender a moverte y atacar.",
     enemigos: [["cascote", 12, 2], ["cascote", 12, 5], ["cascote", 14, 3], ["cascote", 14, 5], ["ascua", 16, 1], ["ascua", 16, 6]], objetos: OBJETOS,
   },
@@ -89,7 +94,11 @@ export const ENCUENTROS: Encuentro[] = [
   },
 ];
 
-export function crearCombate(id: string, semilla: number): Combate {
+export type Dificultad = "facil" | "normal";
+/** En fácil los enemigos aguantan menos y pegan más flojo. Las reglas son las mismas. */
+const AJUSTE: Record<Dificultad, { vida: number; dano: number }> = { facil: { vida: 0.75, dano: 0.6 }, normal: { vida: 1, dano: 1 } };
+
+export function crearCombate(id: string, semilla: number, dificultad: Dificultad = "normal"): Combate {
   const e = ENCUENTROS.find((x) => x.id === id);
   if (!e) throw new Error(`No existe el encuentro ${id}`);
   const cuenta: Partial<Record<Clase, number>> = {};
@@ -98,6 +107,7 @@ export function crearCombate(id: string, semilla: number): Combate {
     cuenta[clase] = (cuenta[clase] ?? 0) + 1;
     return crearUnidad(clase, `e${i + 1}`, x, y, varios ? cuenta[clase] : undefined);
   });
+  for (const x of enemigos) x.pg = x.pgMax = Math.round(x.pgMax * AJUSTE[dificultad].vida * (e.vida ?? 1));
   return {
     azar: { semilla }, ancho: ANCHO, alto: ALTO,
     unidades: [
@@ -105,6 +115,6 @@ export function crearCombate(id: string, semilla: number): Combate {
       crearUnidad("mago", "mago", 2, 4), crearUnidad("clerigo", "clerigo", 2, 2), ...enemigos,
     ],
     objetos: e.objetos.map((o) => ({ ...o, usado: false })),
-    lava: [], orden: [], indice: 0, ronda: 0, impetu: 0, conjuntoUsado: false, ultimaAccion: [],
+    lava: [], orden: [], indice: 0, ronda: 0, impetu: 0, conjuntos: 0, danoAHeroes: AJUSTE[dificultad].dano, ultimaAccion: [],
   };
 }

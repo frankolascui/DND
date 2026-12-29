@@ -144,7 +144,7 @@ function conjunto(c: Combate, ev: Evento[], a: Unidad, b: Unidad, o: Unidad): vo
   const pareja = parejaDe(a, b);
   const nombre = NOMBRE_CONJUNTO[pareja] ?? "Al unísono";
   gastarImpetu(c, ev, COSTE.conjunto);
-  c.conjuntoUsado = true;
+  c.conjuntos++;
   a.turno.acciones--; b.pierdeAccion = true;
   ev.push({ t: "conjunto", a: a.id, b: b.id, objetivo: o.id, nombre });
 
@@ -248,7 +248,7 @@ export function aplicar(c: Combate, acc: Accion): Evento[] {
     }
     case "conjunto": {
       const b = buscar(c, acc.aliado), o = buscar(c, acc.objetivo);
-      if (u.bando !== "heroes" || c.impetu < IMPETU_MAX || c.conjuntoUsado || u.turno.acciones < 1
+      if (u.bando !== "heroes" || c.impetu < IMPETU_MAX || u.turno.acciones < 1
         || !enPie(o) || o.bando !== "enemigos" || !parejas(c, u, o).includes(b)) throw new Error("No podéis hacer el golpe conjunto");
       conjunto(c, ev, u, b, o);
       break;

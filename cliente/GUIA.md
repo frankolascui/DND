@@ -335,10 +335,25 @@ Todo el combate cabe en un objeto de datos (`Combate`). El motor recibe una **ac
 | `poderes.ts` | La lista de todo lo que se puede hacer. Un poder es un objeto |
 | `motor.ts` | Los turnos. Sus puertas de entrada son `empezar`, `actor` y `aplicar` |
 | `ia.ts` | Cómo deciden los enemigos (y los héroes con AUTO) |
-| `encuentros.ts` | Fichas y combates: vida, armadura, quién sale y dónde |
+| `cartas.ts` | Las 4 cartas que ves: mira todo lo que puedes hacer, le pone nota y te enseña lo mejor |
+| `encuentros.ts` | Fichas, combates y dificultad: vida, armadura, quién sale y dónde |
 | `vista/` | Lo que se ve: `Animador`, `Figura`, `Hud`, sonidos e imágenes |
 
 `scenes/EscenaCombate.ts` une las piezas.
+
+### Las cartas: esconder lo difícil sin quitarlo
+
+La primera versión enseñaba todas las reglas a la vez y era un lío. Las reglas no han cambiado casi nada: lo que ha cambiado es **quién hace el trabajo**. `cartas.ts` prueba, para cada poder y cada enemigo, todas las casillas a las que puedes llegar, le pone una nota a cada plan (`valor`) y se queda con el mejor. Una carta es un plan ya hecho:
+
+```ts
+{ nombre: "Atacar", blancos: [{ id: "e1", prob: 0.65, pasos: [{ t: "mover", ... }, { t: "poder", ... }] }] }
+```
+
+Por eso el héroe se acerca y ataca solo. La primera carta es la de mejor nota: el consejo de la estrella. Todo lo demás sigue en «Más...».
+
+El **Ímpetu** (las gemas de «Golpe juntos») sube 1 cuando un héroe hace daño, como mucho una vez por héroe y ronda. Con 6, dos héroes atacan a la vez.
+
+`npx vite-node pruebas/novato.ts 30` juega 30 partidas por combate con un jugador que sigue el consejo y otro que toca al azar. Sirve para medir si el juego es fácil en vez de suponerlo.
 
 ### Conceptos nuevos
 
@@ -346,7 +361,7 @@ Todo el combate cabe en un objeto de datos (`Combate`). El motor recibe una **ac
 - **Unión de tipos.** `Accion` es `mover` **o** `poder` **o** `fin`... Dentro de un `switch (acc.t)`, TypeScript sabe qué campos tiene cada caso.
 - **`async` / `await`.** `await this.espera(300)` significa "espera 300 ms y luego sigue". Sin eso, todos los golpes se verían a la vez.
 - **Búsqueda en anchura.** `alcanzables()` empieza en tu casilla y se expande vecina a vecina, como una mancha de tinta, hasta gastar el movimiento. Es uno de los algoritmos más útiles que vas a aprender.
-- **Tests.** `pruebas/combate.test.ts` comprueba el motor. Se lanza con `npm test`. Cada `it("...")` dice qué debería pasar y `expect(...)` lo comprueba.
+- **Tests.** `pruebas/combate.test.ts` comprueba el motor y `pruebas/cartas.test.ts`, que las cartas siempre se puedan jugar. Se lanza con `npm test`. Cada `it("...")` dice qué debería pasar y `expect(...)` lo comprueba.
 
 ### Las imágenes
 
@@ -355,10 +370,12 @@ Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `p
 ### Ejercicios del combate
 
 1. (Fácil) Cambia la vida del Cascote en `encuentros.ts` y juega la Escaramuza. Después lanza `npm test`.
-2. (Fácil) Crea un tercer combate en `ENCUENTROS`: copia la Escaramuza y pon 6 ascuas. Tiene que salir solo en el menú.
+2. (Fácil) Crea un cuarto combate en `ENCUENTROS`: copia la Escaramuza y pon 6 ascuas. Tiene que salir solo en el menú.
 3. (Media) Añade al Mago un poder nuevo en `poderes.ts`. Copia `escarcha`, cambia `id`, nombre y daño, y ponlo en `POR_CLASE`. Pista: en `Animador.lanzar` se elige qué dibujo usa.
 4. (Media) Escribe un test: "el Mago no puede lanzar Proyectil mágico sin espacios".
 5. (Difícil) En `ia.ts`, haz que las ascuas huyan cuando tengan un héroe pegado.
+
+6. (Fácil) En `cartas.ts`, cambia el texto de una carta y mira cómo queda en el móvil.
 
 ## 9. Ejercicios para ti (de fácil a difícil)
 

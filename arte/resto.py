@@ -145,7 +145,21 @@ def interfaz():
     def reloj(b): b.part(b.poly([(4,3),(16,3),(11,10),(16,17),(4,17),(9,10)]),'#c8d8e8',2,sp=1); b.part(b.poly([(6,16),(14,16),(10,12)]),'#e6bd5c',1.2,emi=.4); [b.part(b.poly([(3,y),(17,y),(17,y+2.6),(3,y+2.6)]),'#b98a34',1,sp=1) for y in(1,16)]
     def alto(b): b.part(b.poly([(10,1),(18,10),(13,10),(13,18),(7,18),(7,10),(2,10)]),'#ffb35a',3,sp=1,emi=.5)
     def cruz(b): [b.part(b.line(q,4),'#efe6d0',1.6,sp=.5) for q in([(9,2),(9,2.1)],)]; b.part(b.line([(4,2),(16,16)],3.4),'#d5e2f5',1.4,sp=1); b.part(b.line([(16,2),(4,16)],3.4),'#ffb35a',1.4,sp=1,emi=.3)
-    png('iconos',[ic(f) for f in(espada,estr,poc,habla,bota,reloj,alto,cruz)])
+    def gota(b,x,y,k,c1='#e8541c',c2='#ffc24a'):
+        for q,c in((1,c1),(.55,c2)): b.part(b.blob([(x-6*k*q,y),(x-4.5*k*q,y-6*k*q),(x+.5*k,y-14*k*q),(x+5*k*q,y-6*k*q),(x+6*k*q,y),(x,y+3.5*k*q)]),c,2,emi=.6)
+    def fuego(b): gota(b,10,14,1.05)
+    def dardos(b): [b.part(b.poly([(x+9,y),(x,y-3),(x+2,y),(x,y+3)]),'#c08cff',1.5,sp=1,emi=.5) for x,y in((2,5),(9,10),(2,15))]
+    def rayos(b): [b.part(b.line([(2,y0),(17,y1)],3),'#ff8a2e',1.3,sp=1,emi=.6) for y0,y1 in((10,3),(10,10),(10,17))]; b.part(b.ell(3.5,10,3,3),'#ffe08a',1.5,emi=.7)
+    def fogon(b): b.part(b.poly([(1,10),(17,1),(19,6),(19,14),(17,19)]),'#d8481c',2,emi=.5); b.part(b.poly([(3,10),(14,5),(15,10),(14,15)]),'#ffc24a',2,emi=.6)
+    def corazon(b): b.part(b.blob([(10,18),(2.5,10),(2,5),(6,2.5),(10,6),(14,2.5),(18,5),(17.5,10)]),'#e0405a',4,sp=1,emi=.35); b.px([(5,5),(6,5),(5,6)],'#ffd0d8')
+    def escu(b): b.part(b.poly([(3,2),(17,2),(17,10),(10,18.5),(3,10)]),'#b98a34',2,sp=1); b.part(b.poly([(5,4),(15,4),(15,9.5),(10,15.5),(5,9.5)]),'#3f6fc0',3,sp=1)
+    def mart(b): b.part(b.line([(4,17),(12,8)],2.6),'#d8a83c',1); b.part(b.poly([(6,6),(12,1),(18,8),(12,13)]),'#ffe9a8',3,sp=1,emi=.55)
+    def colu(b): b.T(0,0,28,10,10); b.part(b.poly([(6,3),(14,3),(14,17),(6,17)]),'#a19cb6',4,sp=.3); [b.part(b.poly([(4,y),(16,y),(16,y+3),(4,y+3)]),'#c4bfd6',1.5) for y in(1,16)]; b.F()
+    def filos(b): [b.part(b.line(q,2.6),'#d5e2f5',1.2,sp=1) for q in([(5,14),(9,2)],[(11,16),(17,5)])]; [b.part(b.line(q,2.6),'#d8a83c',1) for q in([(2,12),(8,15)],[(8,14),(14,17.5)])]
+    def sol(b): [b.part(b.line([(10+4*math.cos(i*.785),10+4*math.sin(i*.785)),(10+9*math.cos(i*.785),10+9*math.sin(i*.785))],2),'#ffc850',1,emi=.6) for i in range(8)]; b.part(b.ell(10,10,5,5),'#fff0b0',3,emi=.7)
+    def puntos(b): [b.part(b.ell(x,10,2.6,2.6),'#efe6d0',1.5,sp=1) for x in(3.5,10,16.5)]
+    def atras(b): b.part(b.poly([(1,10),(9,2),(9,7),(18,7),(18,13),(9,13),(9,18)]),'#efe6d0',2,sp=.6)
+    png('iconos',[ic(f) for f in(espada,estr,poc,habla,bota,reloj,alto,cruz,fuego,dardos,rayos,fogon,corazon,escu,mart,colu,filos,sol,puntos,atras)])
     # rombo de Ímpetu: vacío y lleno
     def gema(c,e): b=Buf(15,17); b.part(b.poly([(1,8.5),(7.5,1),(14,8.5),(7.5,16)]),'#6b4a24',2,sp=1); b.part(b.poly([(3,8.5),(7.5,3.4),(12,8.5),(7.5,13.6)]),c,3,sp=1,emi=e); return r(b)
     png('gema',[gema('#2a2030',0),gema('#ff8a2e',.7)])

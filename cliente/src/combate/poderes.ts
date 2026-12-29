@@ -7,7 +7,7 @@
 import { dado, dados } from "./azar";
 import { cabe, circulo, cobertura, cono, dentro, distancia, linea, misma, ocupa, objetoEn, separacion, unidadEn } from "./mapa";
 import {
-  atacar, buscar, curar, danar, enPie, poner, quitar, romperConcentracion, salvar, tiene, vivos,
+  atacar, buscar, curar, danar, enPie, ganarImpetu, poner, quitar, romperConcentracion, salvar, tiene, vivos,
 } from "./reglas";
 import type { Ataque, Casilla, Combate, Evento, GolpeAnunciado, ObjetoEscenario, Unidad } from "./tipos";
 
@@ -400,8 +400,8 @@ export const poderesDe = (u: Unidad): Poder[] => [...(POR_CLASE[u.clase] ?? []),
 export const gastaEspacio = (u: Unidad, p: Poder): boolean =>
   !!p.espacio && !(p.id === "armaEspiritual" && u.concentracion === "armaEspiritual");
 
-/** Si no se puede usar, devuelve el motivo. Si se puede, undefined. */
-export function impedimento(c: Combate, u: Unidad, p: Poder): string | undefined {
+/** Lo mismo que `impedimento`, pero sin mirar si hay alguien a tiro. */
+export function sinRecursos(c: Combate, u: Unidad, p: Poder): string | undefined {
   if (p.coste === "accion" && u.turno.acciones < 1) return "Ya has gastado tu acción";
   if (p.coste === "adicional" && !u.turno.adicional) return "Ya has gastado tu acción adicional";
   if (gastaEspacio(u, p)) {
@@ -410,6 +410,13 @@ export function impedimento(c: Combate, u: Unidad, p: Poder): string | undefined
   }
   if (p.uso && !(u.usos[p.uso] > 0)) return "No te quedan usos";
   if (p.puede && !p.puede(c, u)) return "Ahora no se puede";
+  return undefined;
+}
+
+/** Si no se puede usar, devuelve el motivo. Si se puede, undefined. */
+export function impedimento(c: Combate, u: Unidad, p: Poder): string | undefined {
+  const no = sinRecursos(c, u, p);
+  if (no) return no;
   const o = objetivos(c, u, p);
   if (p.apunta !== "yo" && !o.ids.length && !o.casillas.length) return "No hay nadie a tu alcance";
   return undefined;
@@ -455,7 +462,10 @@ export function usarPoder(c: Combate, ev: Evento[], u: Unidad, p: Poder, idObjet
   if (p.uso) u.usos[p.uso]--;
   const objetivo = idObjetivo ? buscar(c, idObjetivo) : undefined;
   const objeto = p.apunta === "objeto" && casilla ? objetoEn(c, casilla) : undefined;
+  const antes = ev.length;
   p.hacer({ c, ev, u, objetivo, casilla, objeto, heroico, ventaja });
+  // Hacer daño llena el Ímpetu del grupo.
+  if (ev.slice(antes).some((e) => e.t === "dano" && buscar(c, e.id).bando === "enemigos")) ganarImpetu(c, ev, u);
   // Atacar o lanzar algo a alguien te descubre.
   if (p.apunta === "enemigo" || p.apunta === "cono") { quitar(ev, u, "escondido"); quitar(ev, u, "invisible"); }
 }

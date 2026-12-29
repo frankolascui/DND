@@ -118,8 +118,8 @@ export interface Combate {
   indice: number;                        // a quién le toca dentro de `orden`
   ronda: number;
   impetu: number;
-  conjuntoUsado: boolean;
-  ultimoGolpe?: { heroe: string; objetivo: string; ronda: number }; // para el Ímpetu por encadenar
+  conjuntos: number;                     // golpes conjuntos hechos (se puede repetir si se llena el Ímpetu)
+  danoAHeroes: number;                   // 1 = normal; 0.6 = fácil
   anuncio?: GolpeAnunciado;
   ultimaAccion: string[];                // héroes que acaban de caer y pueden actuar
   fin?: Bando;                           // quién ha ganado
