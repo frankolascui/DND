@@ -54,7 +54,7 @@ export class Boton {
 
 export interface DatosActor { nombre: string; retrato: number; pg: number; pgMax: number; enemigo: boolean }
 export interface VistaCarta { nombre: string; texto: string; icono: number; gratis: boolean; urgente: boolean; consejo: boolean; apagada?: boolean }
-export interface VistaBlanco { nombre: string; retrato: number; pg: number; pgMax: number; prob?: number; consejo: boolean }
+export interface VistaBlanco { nombre: string; retrato: number; pg: number; pgMax: number; prob?: number; roto?: boolean; consejo: boolean }
 /** Todo lo que hace falta para pintar el panel de abajo. */
 export interface EstadoPanel {
   actor?: DatosActor;
@@ -195,7 +195,7 @@ export class Hud {
     pon(g);
     const color = c.prob === undefined ? 0xa8f098 : c.prob >= 0.7 ? 0xa8f098 : c.prob >= 0.45 ? 0xffd76a : 0xff9a8a;
     const pct = c.prob === undefined ? `${c.pg} de ${c.pgMax}` : `${Math.round(c.prob * 100)} %`;
-    if (V) { b.texto.setOrigin(0, 0.5).setPosition(bx, r.y + (r.h > 40 ? 12 : 9)); pon(texto(s, bx, by + 7, c.prob === undefined ? pct : `acierta ${pct}`, color)); }
+    if (V) { b.texto.setOrigin(0, 0.5).setPosition(bx, r.y + (r.h > 40 ? 12 : 9)); pon(texto(s, bx, by + 7, c.prob === undefined ? pct : `${c.roto ? "¡crítico!" : "acierta"} ${pct}`, c.roto ? ORO : color)); }
     else { b.texto.setVisible(false); pon(texto(s, r.x + r.w / 2, r.y + r.h - 11, pct, color).setOrigin(0.5)); }
     if (c.consejo) { pon(s.add.image(r.x + r.w - 9, r.y + 9, "iconos", 1).setScale(0.8)); this.latir(b.fondo); }
     this.botones.push(b); this.elegibles.push(b);
@@ -218,6 +218,18 @@ export class Hud {
       this.capa.add(ic); b.cosas.push(ic); this.botones.push(b); this.elegibles.push(b);
     });
   }
+  /** Dos botones debajo del dado. Resuelve true si el jugador quiere repetir la tirada. */
+  preguntar(y: number, quedan: number): Promise<boolean> {
+    return new Promise((si) => {
+      const w = 150, x = this.plano.ancho / 2;
+      const fin = (v: boolean) => { this.responder = undefined; this.s.tweens.killTweensOf(a.fondo); a.destruir(); b.destruir(); si(v); };
+      const a = new Boton(this.s, this.capa, x - w - 3, y, w, 32, `Repetir (${quedan})`, { prof: 870, grande: 2, color: ORO, al: () => fin(true) }).estado(false, true);
+      const b = new Boton(this.s, this.capa, x + 3, y, w, 32, "Seguir", { prof: 870, grande: 2, al: () => fin(false) });
+      this.latir(a.fondo);
+      this.responder = fin;
+    });
+  }
+  responder?: (v: boolean) => void;
   marcar(i: number): void {
     if (!this.elegibles.length) return;
     this.marcada = (i + this.elegibles.length) % this.elegibles.length;
@@ -261,6 +273,8 @@ export class Hud {
     j.barra.clear().fillStyle(0xb98a3c).fillRect(x - 2, y - 2, w + 4, 11).fillStyle(0x140c12).fillRect(x - 1, y - 1, w + 2, 9)
       .fillStyle(0xf0dcc0).fillRect(x, y, w * j.ve / max, 7).fillStyle(0xc23d2a).fillRect(x, y, w * j.f.pg / max, 7)
       .fillStyle(0xff8a5a).fillRect(x, y, w * j.f.pg / max, 2).fillStyle(0xffd76a).fillRect(x + w / 2 - 1, y - 3, 2, 13);
+    const n = j.f.unidad.guardiaMax, gx = V ? 280 : 474, gy = V ? 42 : 9; // la guardia del jefe, junto a su nombre
+    for (let i = 0; i < n; i++) j.barra.fillStyle(0x0c0910).fillRect(gx + i * 10, gy, 9, 7).fillStyle(j.f.rota ? ORO : i < j.f.guardia ? 0xa9c4e8 : 0x3a3446).fillRect(gx + i * 10 + 1, gy + 1, 7, 5);
   }
 }
 

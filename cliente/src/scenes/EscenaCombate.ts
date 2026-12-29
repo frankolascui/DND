@@ -86,7 +86,7 @@ export class EscenaCombate extends Phaser.Scene {
       carta: (i) => this.elegirCarta(this.cartas[i]), lista: (i) => this.elegirCarta(this.mas[i]),
       blanco: (i) => { if (this.modo.t === "blancos") void this.usar(this.modo.carta.blancos[i]); },
       boton: (id) => { if (id === "mas") this.ponerModo({ t: "mas" }); else if (id === "atras") this.ponerModo({ t: "cartas" }); else void this.hacer([{ t: "fin" }]); },
-      auto: () => { this.auto = !this.auto; this.ajustar(); this.an.alTocar?.(); if (this.auto && this.modo.t !== "espera") void this.seguir(); },
+      auto: () => { this.auto = !this.auto; this.ajustar(); this.an.alTocar?.(); this.hud.responder?.(false); if (this.auto && this.modo.t !== "espera") void this.seguir(); },
       rapido: () => { this.rapido = !this.rapido; this.ajustar(); guardar("dnd-rapido", this.rapido ? "2" : "1"); },
       opciones: () => this.opciones(),
     });
@@ -158,7 +158,22 @@ export class EscenaCombate extends Phaser.Scene {
       this.an.velocidad = this.rapido ? 2 : 1;
     }
   }
-  private async aplicarUna(a: Accion): Promise<void> { await this.an.reproducir(aplicar(this.c, a)); }
+  private async aplicarUna(a: Accion): Promise<void> {
+    if (a.t === "poder" && this.c.inspiracion > 0 && this.an.tocar && actor(this.c).bando === "heroes") {
+      // Ensayamos en una COPIA del combate. Como los dados salen de la semilla, el resultado
+      // será el mismo. Si la primera tirada falla, enseñamos hasta ahí y preguntamos.
+      const ensayo = aplicar(structuredClone(this.c), a), k = ensayo.findIndex((e) => e.t === "tirada" && e.que === "ataque"), t = ensayo[k];
+      if (t?.t === "tirada" && !t.exito) {
+        this.an.alFallar = (y) => this.hud.preguntar(y, this.c.inspiracion);
+        const repite = await this.an.reproducir(ensayo.slice(0, k + 1));
+        this.an.alFallar = undefined;
+        if (this.cerrada) return;
+        await this.an.reproducir(aplicar(this.c, repite ? { ...a, inspirado: true } : a).slice(k + 1), true);
+        return;
+      }
+    }
+    await this.an.reproducir(aplicar(this.c, a));
+  }
 
   private async darControl(u: Unidad): Promise<void> {
     if (this.quienTocaba !== u.id || enUltimaAccion(this.c)) {
@@ -170,6 +185,7 @@ export class EscenaCombate extends Phaser.Scene {
     void this.an.enfocar(this.an.figuras.get(u.id)!.sprite.x);
     // Cada cosa se explica una sola vez, justo cuando hace falta.
     if (this.c.anuncio && peligro(this.c, u, u) && !leer("dnd-ayuda-rojo")) { guardar("dnd-ayuda-rojo", "1"); await this.explicar("¡Cuidado!", "En el suelo rojo va a caer un golpe enorme.\n\nToca «¡Fuera!» para salir."); }
+    if (vivos(this.c, "enemigos").some((e) => tiene(e, "roto")) && !leer("dnd-ayuda-guardia")) { guardar("dnd-ayuda-guardia", "1"); await this.explicar("¡Guardia rota!", "Cada ataque gasta los escudos azules, aunque falles.\n\nSin escudos brilla: ¡tu próximo acierto es crítico!"); }
     if (enUltimaAccion(this.c) && !leer("dnd-ayuda-ultima")) { guardar("dnd-ayuda-ultima", "1"); await this.explicar("Última acción", "Tu héroe ha caído, pero puede dar un golpe más.\n\nLuego levántalo con otro."); }
     if (this.c.impetu >= IMPETU_MAX && !leer("dnd-ayuda-juntos")) { guardar("dnd-ayuda-juntos", "1"); await this.explicar("¡Juntos!", "Habéis llenado la barra.\n\nDos héroes atacan a la vez y hacen muchísimo daño."); }
     this.ponerModo({ t: "cartas" });
@@ -228,7 +244,7 @@ export class EscenaCombate extends Phaser.Scene {
       e.titulo = `${m.carta.nombre}: ¿a quién?`;
       e.blancos = m.carta.blancos.slice(0, 4).map((b, i) => {
         const o = this.c.unidades.find((x) => x.id === b.id)!;
-        return { nombre: o.nombre, retrato: RETRATO[o.clase], pg: o.pg, pgMax: o.pgMax, prob: o.bando === "enemigos" ? b.prob : undefined, consejo: i === 0 };
+        return { nombre: o.nombre, retrato: RETRATO[o.clase], pg: o.pg, pgMax: o.pgMax, prob: o.bando === "enemigos" ? b.prob : undefined, roto: tiene(o, "roto"), consejo: i === 0 };
       });
       e.botones = [{ id: "atras", nombre: "Volver" }];
     }
@@ -357,6 +373,7 @@ export class EscenaCombate extends Phaser.Scene {
       activarSonido();
       const k = e.key.toLowerCase(), ok = k === "e" || k === "enter" || k === " ";
       if (ok || k === "tab" || k.startsWith("arrow")) e.preventDefault();
+      if (this.hud.responder && (ok || k === "escape")) { this.hud.responder(ok); return; }
       if (this.an.alTocar && ok) { this.an.alTocar(); return; }
       if (this.modo.t === "espera" || this.ventanaAbierta) return;
       const n = Number(k);
@@ -384,7 +401,7 @@ export class EscenaCombate extends Phaser.Scene {
     return new Promise((si) => this.abrirVentana(t, c, [{ nombre: () => "¡Vale!", al: si }]));
   }
   private opciones(): void {
-    if (this.ventanaAbierta || this.an.alTocar) return;
+    if (this.ventanaAbierta || this.an.alTocar || this.hud.responder) return;
     this.abrirVentana("Opciones", "", [
       { nombre: () => `Sonido: ${estaMudo() ? "no" : "sí"}`, cierra: false, al: () => { silenciar(!estaMudo()); guardar("dnd-mudo", estaMudo() ? "si" : "no"); } },
       { nombre: () => `Música: ${hayMusica() ? "sí" : "no"}`, cierra: false, al: () => { ponerMusica(!hayMusica()); guardar("dnd-musica", hayMusica() ? "si" : "no"); } },

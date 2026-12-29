@@ -32,6 +32,21 @@ export function quitar(ev: Evento[], u: Unidad, nombre: NombreEstado): void {
   if (!tiene(u, nombre)) return;
   u.estados = u.estados.filter((x) => x.nombre !== nombre);
   ev.push({ t: "estado", id: u.id, estado: nombre, pone: false });
+  if (nombre === "roto") { u.guardia = u.guardiaMax; ev.push({ t: "guardia", id: u.id, valor: u.guardia }); }
+}
+
+/**
+ * GUARDIA. Cada ataque contra un enemigo le quita 1 punto, acierte o no (un crítico, 2).
+ * Al llegar a 0 se rompe: el siguiente ataque tiene ventaja y, si acierta, es crítico.
+ * Así fallar una tirada nunca es un turno perdido.
+ */
+function gastarGuardia(c: Combate, ev: Evento[], o: Unidad, n: number): void {
+  if (!o.guardiaMax || !enPie(o) || tiene(o, "roto")) return;
+  o.guardia = Math.max(0, o.guardia - n);
+  ev.push({ t: "guardia", id: o.id, valor: o.guardia, rota: o.guardia === 0 });
+  if (o.guardia > 0) return;
+  poner(c, ev, o, "roto", { de: o.id, momento: "fin" });
+  interrumpir(c, ev, o);
 }
 
 /** Cada héroe puede dar como mucho 1 de Ímpetu por ronda. */
@@ -57,6 +72,7 @@ export function balance(c: Combate, a: Unidad, o: Unidad, at: Ataque): Balance {
   if (tiene(a, "apuntando")) favor.push("apuntas");
   if (tiene(a, "escondido") || tiene(a, "invisible")) favor.push("no te ve");
   if (tiene(o, "iluminado")) favor.push("está iluminado");
+  if (tiene(o, "roto")) favor.push("guardia rota");
   if (tiene(o, "cegado")) favor.push("está cegado");
   if (o.pg <= 0) favor.push("está caído");
   if (tiene(o, "derribado")) (lejos ? contra : favor).push("está derribado");
@@ -103,7 +119,7 @@ export interface OpcionesDano { critico?: boolean; origen?: Unidad }
 export function danar(c: Combate, ev: Evento[], o: Unidad, cantidad: number, tipo: TipoDano, op: OpcionesDano = {}): number {
   if (o.muerto || c.fin) return 0;
   let n = Math.max(0, Math.floor(cantidad));
-  if (o.bando === "heroes" && c.danoAHeroes < 1 && n > 0) n = Math.max(1, Math.round(n * c.danoAHeroes));
+  if (o.bando === "heroes" && c.danoAHeroes !== 1 && n > 0) n = Math.max(1, Math.round(n * c.danoAHeroes));
   if (o.resiste.includes(tipo)) n = Math.floor(n / 2);
   if (o.vulnerable.includes(tipo)) n *= 2;
 
@@ -205,6 +221,7 @@ export function curar(c: Combate, ev: Evento[], u: Unidad, n: number): void {
 /** Segunda fase del jefe: se libera de estados y el suelo se abre. */
 function cambiarFase(c: Combate, ev: Evento[], u: Unidad): void {
   u.fase = 2;
+  quitar(ev, u, "roto");
   u.estados = [];
   u.mov += 1;
   const lava: Casilla[] = [];
@@ -238,11 +255,10 @@ export function atacar(c: Combate, ev: Evento[], a: Unidad, o: Unidad, at: Ataqu
   const b = balance(c, a, o, at);
   if (op.ventaja) b.favor.push("última acción");
   const s = signo(b);
-  const tirada = tirarD20(c, s);
+  const roto = tiene(o, "roto");
+  let tirada = tirarD20(c, s);
   const mod = at.bono + (tiene(a, "bendecido") ? dado(c.azar, 4) : 0);
-  const total = tirada.usado + mod;
-  const critico = tirada.usado === 20;
-  const pifia = tirada.usado === 1;
+  let total = tirada.usado + mod, critico = tirada.usado === 20, pifia = tirada.usado === 1;
   let ca = caContra(c, a, o);
   let exito = critico || (!pifia && total >= ca);
 
@@ -257,12 +273,23 @@ export function atacar(c: Combate, ev: Evento[], a: Unidad, o: Unidad, at: Ataqu
   for (const e of ["ayudado", "apuntando", "escondido", "invisible"] as const) quitar(ev, a, e);
   quitar(ev, o, "iluminado");
 
-  ev.push({ t: "tirada", id: a.id, que: "ataque", dados: tirada.dados, usado: tirada.usado, mod, total, contra: ca,
+  const contar = () => ev.push({ t: "tirada", id: a.id, que: "ataque", dados: tirada.dados, usado: tirada.usado, mod, total, contra: ca,
     exito, critico, pifia, nombre: at.nombre, decisiva: op.ventaja });
+  contar();
+  // Inspiración heroica (SRD): se repite la tirada y vale el resultado nuevo.
+  if (!exito && c.repite && c.inspiracion > 0 && a.bando === "heroes") {
+    c.repite = false; c.inspiracion--;
+    ev.push({ t: "inspiracion", quedan: c.inspiracion });
+    tirada = tirarD20(c, s);
+    total = tirada.usado + mod; critico = tirada.usado === 20; pifia = tirada.usado === 1;
+    exito = critico || (!pifia && total >= ca);
+    contar();
+  }
+  if (a.bando === "heroes" && o.bando === "enemigos") gastarGuardia(c, ev, o, critico ? 2 : 1);
   if (!exito) { ev.push({ t: "fallo", id: o.id }); return { acierto: false, critico: false, dano: 0 }; }
 
   // Golpear de cerca a alguien inconsciente es crítico automático.
-  const golpeCritico = critico || (o.pg <= 0 && separacion(a, o) <= 1);
+  const golpeCritico = critico || roto || (o.pg <= 0 && separacion(a, o) <= 1);
   const heroico = !!op.heroico && !golpeCritico && c.impetu >= COSTE.heroico;
   if (heroico) { gastarImpetu(c, ev, COSTE.heroico); ev.push({ t: "texto", texto: "¡Golpe heroico!" }); }
   const veces = golpeCritico || heroico ? 2 : 1;
@@ -280,6 +307,7 @@ export function atacar(c: Combate, ev: Evento[], a: Unidad, o: Unidad, at: Ataqu
     }
   }
   const hecho = danar(c, ev, o, dano, at.tipo, { critico: golpeCritico, origen: a });
+  if (roto && enPie(o)) quitar(ev, o, "roto");
   if (golpeCritico) interrumpir(c, ev, o);
   // Centinela, "Conmigo": quien recibe un golpe de la Guerrera queda marcado.
   if (a.clase === "guerrera") poner(c, ev, o, "marcado", { de: a.id, momento: "inicio" }, a.id);

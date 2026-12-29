@@ -28,6 +28,8 @@ export class Animador {
   ancho = 640; alto = 360;               // tamaño de la pantalla
   vista = { x: 0, y: 0, w: 640, h: 292 }; // parte de la pantalla por la que se ve el tablero
   panel = 0;                             // de pie: dónde empieza el panel de abajo (0 si está tumbado)
+  /** Pregunta al jugador si repite una tirada fallida. Devuelve true si quiere. */
+  alFallar?: (y: number) => Promise<boolean>;
   /** Si hay un dado esperando, tocar la pantalla lo lanza. */
   alTocar?: () => void;
   temblor = true;
@@ -143,8 +145,10 @@ export class Animador {
   }
 
   // ---------- reproducir ----------
-  async reproducir(ev: Evento[]): Promise<void> {
-    this.yaTiro = false;
+  /** Devuelve true si se ha parado a mitad porque el jugador quiere repetir la tirada. */
+  async reproducir(ev: Evento[], sigue = false): Promise<boolean> {
+    if (!sigue) this.yaTiro = false;
+    this.repetir = false;
     for (let i = 0; i < ev.length; i++) {
       const e = ev[i];
       this.pantalla.alEvento(e);
@@ -155,7 +159,9 @@ export class Animador {
       switch (e.t) {
         case "mover": await this.mover(e.id, e.ruta, e.modo); break;
         case "gesto": await this.gesto(e, ev[i + 1]?.t === "tirada" ? ev[i + 1] as Tirada : undefined); break;
-        case "tirada": await this.tirada(e); break;
+        case "tirada": await this.tirada(e); if (this.repetir) return true; break;
+        case "inspiracion": this.yaTiro = false; sonido.impetu(); break;
+        case "guardia": await this.guardia(e.id, e.valor, !!e.rota); break;
         case "fallo": await this.fallo(e.id); break;
         case "dano": await this.dano(e, ev[i + 1]?.t === "dano"); break;
         case "cura": await this.cura(e.id, e.cantidad, e.pg); break;
@@ -181,6 +187,19 @@ export class Animador {
       }
     }
     this.quitarDados();
+    return false;
+  }
+  private repetir = false;
+
+  private async guardia(id: string, valor: number, rota: boolean): Promise<void> {
+    const f = this.f(id);
+    f.guardia = valor; f.colocar();
+    if (!rota) return;
+    sonido.critico(); this.agita(0.006, 200);
+    this.numero(f.cima.x, f.cima.y - 4, "¡Guardia rota!", 0xffd76a, true);
+    this.particulas(f.centro.x, f.centro.y, 2, [0xa9c4e8, 0xffffff, 0xffd76a], 26, 120, 600, 160);
+    this.destello(f.centro.x, f.centro.y, 0xffe08a, 1, 400);
+    await this.espera(420);
   }
 
   private async mover(id: string, ruta: Casilla[], modo = "andar"): Promise<void> {
@@ -364,9 +383,12 @@ export class Animador {
     });
     if (grande) {
       const bien = e.exito ? (e.critico ? "¡CRÍTICO!" : "¡Acierto!") : "Fallo...";
-      const r = pon(this.titular(cy + 60 + extra, bien, e.critico ? 0xffd76a : e.exito ? 0xaef0a0 : 0xffa090, 3, "letra"));
+      const r = pon(this.titular(cy + (e.exito ? 60 : 56) + extra, bien, e.critico ? 0xffd76a : e.exito ? 0xaef0a0 : 0xffa090, e.exito ? 3 : 2, "letra"));
       this.s.tweens.add({ targets: r, scale: { from: r.scale * 1.4, to: r.scale }, duration: 140 });
-      pon(this.titular(cy + 88 + extra, `${e.usado} ${e.mod >= 0 ? "+" : "-"} ${Math.abs(e.mod)} = ${e.total}   (hacía falta ${e.contra})`, 0xd8cfe0, 1, "letra"));
+      if (!e.exito && mano && this.alFallar) { // falló: ¿gastamos inspiración para repetir?
+        this.repetir = await this.alFallar(cy + 73 + extra);
+        if (this.repetir) { this.quitarDados(); return; }
+      } else pon(this.titular(cy + 88 + extra, `${e.usado} ${e.mod >= 0 ? "+" : "-"} ${Math.abs(e.mod)} = ${e.total}   (hacía falta ${e.contra})`, 0xd8cfe0, 1, "letra"));
       if (e.exito) sonido.impetu(); else sonido.fallo();
     } else if (e.que !== "ataque") {
       pon(texto(this.s, cx, cy + 25, PALABRA[e.que === "muerte" ? "salvación" : e.que][e.exito ? 0 : 1], e.exito ? 0xaef0a0 : 0xffa090).setOrigin(0.5).setDepth(703));

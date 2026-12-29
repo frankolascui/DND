@@ -353,6 +353,11 @@ Por eso el héroe se acerca y ataca solo. La primera carta es la de mejor nota: 
 
 El **Ímpetu** (las gemas de «Golpe juntos») sube 1 cuando un héroe hace daño, como mucho una vez por héroe y ronda. Con 6, dos héroes atacan a la vez.
 
+Dos ideas vienen de otros juegos, traducidas a reglas de D&D:
+
+- **Guardia** (los cuadraditos azules bajo el enemigo). Cada ataque quita uno, aunque falle. Sin ninguno, tu próximo ataque tiene ventaja y, si acierta, es crítico. Está en `gastarGuardia`, en `reglas.ts`.
+- **Inspiración**. Tres veces por combate puedes repetir una tirada fallida. Mira `aplicarUna` en `EscenaCombate.ts`: ensaya la acción en una copia del combate (`structuredClone`) y, como los dados salen de una semilla, sabe qué va a pasar antes de tocar el combate de verdad.
+
 `npx vite-node pruebas/novato.ts 30` juega 30 partidas por combate con un jugador que sigue el consejo y otro que toca al azar. Sirve para medir si el juego es fácil en vez de suponerlo.
 
 ### Conceptos nuevos

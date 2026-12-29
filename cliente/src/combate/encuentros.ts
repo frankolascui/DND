@@ -35,7 +35,7 @@ export const FICHAS: Record<Clase, Ficha> = {
     ataques: [at("Maza", 4, [1, 6, 2], "contundente")], espacios: [4, 2], usos: { canalizar: 1, pociones: 1 },
   },
   cascote: {
-    nombre: "Cascote", clase: "cascote", pg: 18, ca: 13, mov: 5, mods: mods(2, 0, 2, -4, 0, -3), salva: [],
+    nombre: "Cascote", clase: "cascote", guardia: 3, pg: 18, ca: 13, mov: 5, mods: mods(2, 0, 2, -4, 0, -3), salva: [],
     ataques: [at("Pedrada", 4, [1, 8, 2], "contundente")],
   },
   ascua: {
@@ -43,7 +43,7 @@ export const FICHAS: Record<Clase, Ficha> = {
     ataques: [at("Chispazo", 4, [1, 6, 1], "fuego", 8, { distancia: true })], resiste: ["fuego"], vulnerable: ["frío"],
   },
   coloso: {
-    nombre: "Coloso de brasas", clase: "coloso", tam: 3, pg: 150, ca: 15, mov: 4, mods: mods(5, -1, 4, -2, 1, 0), salva: ["con"],
+    nombre: "Coloso de brasas", clase: "coloso", guardia: 6, tam: 3, pg: 150, ca: 15, mov: 4, mods: mods(5, -1, 4, -2, 1, 0), salva: ["con"],
     ataques: [at("Puñetazo", 7, [2, 8, 5], "contundente", 2)], resiste: ["fuego"], vulnerable: ["frío"], competencia: 3,
   },
 };
@@ -53,7 +53,7 @@ export function crearUnidad(clase: Clase, id: string, x: number, y: number, nume
   const heroe = ["guerrera", "picaro", "mago", "clerigo"].includes(clase);
   return {
     tam: 1, pgTemp: 0, competencia: 2, resiste: [], vulnerable: [], estados: [], reaccion: true, iniciativa: 0, impetuEnRonda: 0,
-    muerto: false, ultimaAccionUsada: false, pierdeAccion: false, fase: 1, turnosJugados: 0,
+    guardia: 0, guardiaMax: f.guardia ?? 0, muerto: false, ultimaAccionUsada: false, pierdeAccion: false, fase: 1, turnosJugados: 0,
     ...f,
     id, x, y, pgMax: f.pg, bando: heroe ? "heroes" : "enemigos",
     nombre: numero ? `${f.nombre} ${numero}` : f.nombre,
@@ -95,8 +95,8 @@ export const ENCUENTROS: Encuentro[] = [
 ];
 
 export type Dificultad = "facil" | "normal";
-/** En fácil los enemigos aguantan menos y pegan más flojo. Las reglas son las mismas. */
-const AJUSTE: Record<Dificultad, { vida: number; dano: number }> = { facil: { vida: 0.75, dano: 0.6 }, normal: { vida: 1, dano: 1 } };
+/** En fácil los enemigos aguantan menos y pegan más flojo; en normal, al revés. Las reglas son las mismas. */
+const AJUSTE: Record<Dificultad, { vida: number; dano: number }> = { facil: { vida: 0.75, dano: 0.6 }, normal: { vida: 1.2, dano: 1.25 } };
 
 export function crearCombate(id: string, semilla: number, dificultad: Dificultad = "normal"): Combate {
   const e = ENCUENTROS.find((x) => x.id === id);
@@ -115,6 +115,6 @@ export function crearCombate(id: string, semilla: number, dificultad: Dificultad
       crearUnidad("mago", "mago", 2, 4), crearUnidad("clerigo", "clerigo", 2, 2), ...enemigos,
     ],
     objetos: e.objetos.map((o) => ({ ...o, usado: false })),
-    lava: [], orden: [], indice: 0, ronda: 0, impetu: 0, conjuntos: 0, danoAHeroes: AJUSTE[dificultad].dano, ultimaAccion: [],
+    lava: [], orden: [], indice: 0, ronda: 0, impetu: 0, inspiracion: 3, repite: false, conjuntos: 0, danoAHeroes: AJUSTE[dificultad].dano, ultimaAccion: [],
   };
 }

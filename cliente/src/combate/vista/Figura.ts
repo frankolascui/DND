@@ -36,12 +36,13 @@ export class Figura {
   private hoja: string;
   pg: number;
   caida = false;
+  guardia: number;
   muerta = false;
   preparada = false;
   casilla: Casilla;
 
   constructor(private s: Phaser.Scene, private capa: Phaser.GameObjects.Layer, u: Unidad) {
-    this.id = u.id; this.unidad = u; this.pg = u.pg; this.hoja = u.clase; this.m = MEDIDAS[u.clase];
+    this.id = u.id; this.unidad = u; this.pg = u.pg; this.guardia = u.guardiaMax; this.hoja = u.clase; this.m = MEDIDAS[u.clase];
     this.casilla = { x: u.x, y: u.y };
     const p = this.punto(u);
     const r = u.tam > 1 ? 118 : u.clase === "ascua" ? 20 : 36;
@@ -92,6 +93,10 @@ export class Figura {
       g.fillStyle(heroe ? (k > 0.5 ? 0x4fae5a : k > 0.25 ? 0xe0a030 : 0xd8443c) : 0xc23d2a).fillRect(bx + 1, by + 1, Math.ceil((w - 2) * k), 3);
       g.fillStyle(0xffffff, 0.35).fillRect(bx + 1, by + 1, Math.ceil((w - 2) * k), 1);
     }
+    if (w && !this.muerta && this.unidad.guardiaMax) { // la guardia: un escudito por cada golpe que aguanta
+      const n = this.unidad.guardiaMax, paso = 9, x0 = Math.round(x - (n * paso) / 2);
+      for (let i = 0; i < n; i++) g.fillStyle(0x0c0910).fillRect(x0 + i * paso, y + 10, 8, 5).fillStyle(this.rota ? 0xffd76a : i < this.guardia ? 0xa9c4e8 : 0x3a3446).fillRect(x0 + i * paso + 1, y + 11, 6, 3);
+    }
     const lista = this.iconos, n = lista.length;
     lista.forEach((i, k) => i.setPosition(Math.round(x + (k - (n - 1) / 2) * 10), Math.round(this.cima.y - 5)).setDepth(400));
   }
@@ -99,11 +104,13 @@ export class Figura {
   estado(nombre: string, pone: boolean): void {
     if (pone) this.estados.add(nombre); else this.estados.delete(nombre);
     this.iconos.forEach((i) => i.destroy());
-    this.iconos = [...this.estados].map((e) => this.s.add.image(0, 0, "estados", ESTADOS.indexOf(e)));
+    this.iconos = [...this.estados].filter((e) => e !== "roto").map((e) => this.s.add.image(0, 0, "estados", ESTADOS.indexOf(e)));
     this.capa.add(this.iconos);
+    if (this.rota) this.sprite.setTint(0xffe08a); else this.sprite.clearTint();
     this.sprite.setAlpha(this.estados.has("invisible") || this.estados.has("escondido") ? 0.55 : 1);
     this.colocar();
   }
+  get rota(): boolean { return this.estados.has("roto"); }
   limpiar(): void { this.estados.clear(); this.estado("", false); }
 
   quieto(azar = false): void {

@@ -55,7 +55,8 @@ export function valor(c: Combate, a: Unidad, o: Unidad, p: Poder): { prob?: numb
   const at = p.ataque?.(a);
   if (!at) return { dano: 0 };
   const prob = probabilidad(c, a, o, at);
-  let dano = prob * (at.dano[0] * (at.dano[1] + 1) / 2 + at.dano[2]) * (p.id === "abrasador" ? 3 : 1);
+  const dadosDano = at.dano[0] * (at.dano[1] + 1) / 2 * (tiene(o, "roto") ? 2 : 1); // con la guardia rota, crítico
+  let dano = prob * (dadosDano + at.dano[2]) * (p.id === "abrasador" ? 3 : 1);
   if (o.resiste.includes(at.tipo)) dano /= 2;
   if (o.vulnerable.includes(at.tipo)) dano *= 2;
   return { prob, dano };

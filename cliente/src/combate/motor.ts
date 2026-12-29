@@ -282,6 +282,8 @@ function usarLegal(c: Combate, ev: Evento[], u: Unidad, acc: Extract<Accion, { t
   } else if (p.apunta !== "yo") {
     if (!acc.casilla || !o.casillas.some((q) => misma(q, acc.casilla!))) throw new Error("Esa casilla no vale");
   }
+  c.repite = !!acc.inspirado;
   usarPoder(c, ev, u, p, acc.objetivo, acc.casilla, acc.heroico, ventaja);
+  c.repite = false;
   if (p.id === "ayudar") ganarImpetu(c, ev, u);
 }

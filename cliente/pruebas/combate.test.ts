@@ -9,7 +9,7 @@ import { decidirEnemigo, decidirHeroe } from "../src/combate/ia";
 import { cobertura, destinos, separacion } from "../src/combate/mapa";
 import { actor, aplicar, empezar } from "../src/combate/motor";
 import { impedimento, objetivos, poder } from "../src/combate/poderes";
-import { atacar, balance, curar, danar, IMPETU_MAX, probabilidad } from "../src/combate/reglas";
+import { atacar, balance, curar, danar, IMPETU_MAX, probabilidad, tiene } from "../src/combate/reglas";
 import type { Combate, Evento, Unidad } from "../src/combate/tipos";
 
 const u = (c: Combate, id: string): Unidad => c.unidades.find((x) => x.id === id)!;
@@ -155,7 +155,7 @@ describe("combate épico", () => {
   });
   it("a mitad de vida el jefe cambia de fase y aparecen brasas", () => {
     const c = crearCombate("coloso", 3), ev: Evento[] = [];
-    danar(c, ev, u(c, "e1"), 80, "cortante");
+    danar(c, ev, u(c, "e1"), u(c, "e1").pgMax / 2 + 5, "cortante");
     expect(u(c, "e1").fase).toBe(2);
     expect(c.lava.length).toBeGreaterThan(0);
     expect(ev.some((e) => e.t === "fase")).toBe(true);
@@ -167,5 +167,33 @@ describe("combate épico", () => {
     expect(actor(c).id).toBe("guerrera");
     aplicar(c, { t: "poder", poder: "pocion", objetivo: "guerrera" });
     expect(g.pg).toBe(0);
+  });
+});
+
+describe("guardia e inspiración", () => {
+  it("cada ataque gasta guardia aunque falle, y al romperse el siguiente acierto es crítico", () => {
+    const c = turnoDe("guerrera"), e = u(c, "e1"), g = u(c, "guerrera"), ev: Evento[] = [];
+    e.pg = e.pgMax = 500; e.ca = 99;               // imposible de acertar salvo con un 20
+    while (!tiene(e, "roto")) atacar(c, ev, g, e, g.ataques[0]);
+    expect(ev.some((x) => x.t === "guardia" && x.rota)).toBe(true);
+    e.ca = -99;                                    // ahora casi imposible de fallar
+    let r = atacar(c, ev, g, e, g.ataques[0]);
+    while (!r.acierto) r = atacar(c, ev, g, e, g.ataques[0]);
+    expect(r.critico).toBe(true);
+    expect(tiene(e, "roto")).toBe(false);
+    expect(e.guardia).toBe(e.guardiaMax);
+  });
+  it("repetir gasta una inspiración y la primera tirada es la misma que sin repetir", () => {
+    const c = turnoDe("guerrera"), e = u(c, "e1"), g = u(c, "guerrera");
+    pon(c, "e1", g.x + 1, g.y); e.ca = 40;
+    const copia = structuredClone(c), acc = { t: "poder", poder: "espada", objetivo: "e1" } as const;
+    const primera = (l: Evento[]) => l.find((x) => x.t === "tirada");
+    const sin = aplicar(copia, acc), con = aplicar(c, { ...acc, inspirado: true });
+    expect(primera(con)).toEqual(primera(sin));
+    if (primera(sin)?.t === "tirada" && !(primera(sin) as { exito: boolean }).exito) {
+      expect(c.inspiracion).toBe(2);
+      expect(con.filter((x) => x.t === "tirada" && x.que === "ataque").length).toBeGreaterThanOrEqual(2);
+    }
+    expect(copia.inspiracion).toBe(3);
   });
 });

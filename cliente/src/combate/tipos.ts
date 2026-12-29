@@ -28,6 +28,7 @@ export type NombreEstado =
   | "destrabado"   // moverte no provoca ataques este turno
   | "escudo"       // +5 a la CA (hechizo Escudo)
   | "cegado"       // atacas con desventaja y te atacan con ventaja
+  | "roto"         // guardia rota: el próximo golpe tiene ventaja y es crítico
   | "invisible";   // como escondido, y además te atacan con desventaja
 
 /** Un estado dura hasta el inicio o el final de un turno de alguien. */
@@ -86,6 +87,7 @@ export interface Unidad {
   muerto: boolean;
   ultimaAccionUsada: boolean;
   pierdeAccion: boolean;                 // gastó su próxima acción en un golpe conjunto
+  guardia: number; guardiaMax: number;   // golpes que aguanta su defensa antes de romperse (0 = no tiene)
   fase: number;                          // solo jefes: 1 o 2
   turnosJugados: number;
 }
@@ -118,8 +120,10 @@ export interface Combate {
   indice: number;                        // a quién le toca dentro de `orden`
   ronda: number;
   impetu: number;
+  inspiracion: number;                   // tiradas falladas que el grupo puede repetir
+  repite: boolean;                       // la acción en curso puede gastar inspiración
   conjuntos: number;                     // golpes conjuntos hechos (se puede repetir si se llena el Ímpetu)
-  danoAHeroes: number;                   // 1 = normal; 0.6 = fácil
+  danoAHeroes: number;                   // 0.6 en fácil, 1.25 en normal
   anuncio?: GolpeAnunciado;
   ultimaAccion: string[];                // héroes que acaban de caer y pueden actuar
   fin?: Bando;                           // quién ha ganado
@@ -128,7 +132,7 @@ export interface Combate {
 // ---------- Lo que se puede pedir al motor ----------
 export type Accion =
   | { t: "mover"; a: Casilla }
-  | { t: "poder"; poder: string; objetivo?: string; casilla?: Casilla; heroico?: boolean }
+  | { t: "poder"; poder: string; objetivo?: string; casilla?: Casilla; heroico?: boolean; inspirado?: boolean }
   | { t: "ahora"; aliado: string; objetivo?: string; a?: Casilla }
   | { t: "conjunto"; aliado: string; objetivo: string }
   | { t: "fin" };
@@ -152,6 +156,8 @@ export type Evento =
   | { t: "morir"; id: string }
   | { t: "ultima"; id: string }
   | { t: "impetu"; valor: number }
+  | { t: "guardia"; id: string; valor: number; rota?: boolean }
+  | { t: "inspiracion"; quedan: number }
   | { t: "conjunto"; a: string; b: string; objetivo: string; nombre: string }
   | { t: "anuncio"; golpe: GolpeAnunciado }
   | { t: "anuncioFuera"; motivo: "interrumpido" | "lanzado" }
