@@ -433,7 +433,56 @@ Una partida entera: eliges ruta en un mapa, peleas, subes de nivel, consigues bo
 4. (Difícil) Crea una fusión nueva en `talentos.ts` y un test que compruebe que solo sale si tienes las dos cartas.
 5. (Media) Añade un linaje en `linajes.ts` con su forma final. Hay un test que falla si te olvidas de una de las dos.
 
-## 10. Ejercicios para ti (de fácil a difícil)
+## 10. La campaña: una historia que nadie ha escrito
+
+Creas un héroe, la IA inventa un mundo y a partir de ahí mandas tú. Puedes tocar cualquier cosa del escenario o escribir lo que quieras hacer.
+
+### La idea: la IA propone, las reglas deciden
+
+Una IA inventa muy bien, pero es mala contando: si la dejas, te regala 9.999 monedas. Por eso el trabajo está repartido:
+
+1. **Tú** haces algo: tocas un botón o escribes una frase.
+2. **`mundo.ts`** resuelve lo que tiene reglas (abrir, romper, quemar, robar) sin IA, al instante.
+3. Si hace falta imaginación, **`maestro.ts`** le cuenta a la IA cómo está el mundo y le pide una respuesta en JSON.
+4. **`validar.ts`** revisa esa respuesta. Lo que no está en la lista de efectos permitidos se tira, y los números se recortan.
+5. `mundo.ts` aplica lo que queda, y el dado lo tiras tú.
+
+Si la IA falla o tarda, contesta **`improvisa.ts`**, que combina tablas al azar. Así el juego nunca se queda parado.
+
+### Los archivos (`src/campana/`)
+
+| Archivo | Qué hace |
+|---|---|
+| `tipos.ts` | La forma de todo: `Mundo`, `Lugar`, `Cosa`, `Persona`, `Efecto` |
+| `datos.ts` | Razas, clases, orígenes, virtudes, defectos |
+| `ficha.ts` | Convierte lo que eliges en el creador en un héroe con números |
+| `mundo.ts` | Qué se puede hacer con cada cosa y qué pasa después |
+| `maestro.ts` | Habla con la IA |
+| `validar.ts` | El portero: no deja pasar nada raro |
+| `improvisa.ts` | El plan B sin IA |
+| `combates.ts` | Pasa de la campaña al combate y vuelve |
+| `guardado.ts` | Guarda la partida |
+| `vista/` | Todo lo que se ve: creador, escenario, ventanas y dado |
+
+Los dibujos de la campaña no son imágenes guardadas: `src/dibujo/` los pinta en el navegador. Por eso puede salir un cofre de hueso o un elfo morado que nadie había dibujado antes.
+
+### Conceptos nuevos
+
+- **JSON.** Una forma de escribir datos en texto: `{"oro": 12}`. Es como la IA y el juego se entienden.
+- **Validar.** Nunca te fíes de datos que vienen de fuera. Mira `efecto()` en `validar.ts`: comprueba cada campo antes de usarlo.
+- **Propiedades en vez de casos.** No hay una regla para «quemar la mesa de la taberna». Hay una lista de materiales que arden, y la mesa es de madera. Con pocas reglas salen miles de situaciones.
+- **`async` y `await`.** La IA tarda unos segundos. `await` espera la respuesta sin congelar la pantalla.
+- **`try` y `catch`.** «Intenta esto y, si falla, haz esto otro». Así entra el plan B.
+
+### Ejercicios de la campaña
+
+1. (Fácil) Añade un defecto a la lista `DEFECTOS` de `datos.ts` y búscalo en el creador.
+2. (Fácil) Escribe un origen nuevo copiando una línea de `ORIGENES`.
+3. (Media) En `mundo.ts`, haz que se pueda trepar a los carros (pista: `seTrepa`).
+4. (Media) Cambia `REGLAS` en `maestro.ts` para que el director hable en verso.
+5. (Difícil) Inventa un efecto nuevo: tipo en `tipos.ts`, revisión en `validar.ts`, resultado en `mundo.ts` y un test en `pruebas/campana.test.ts`.
+
+## 11. Ejercicios para ti (de fácil a difícil)
 
 1. Crea un guerrero y un pícaro y compara qué bono tiene cada uno en "Abrir la cerradura". ¿Por qué es distinto?
 2. Añade un cuarto cofre en `COFRES` con CD 20 y 100 de oro.

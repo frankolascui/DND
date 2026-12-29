@@ -19,7 +19,8 @@ const COLOR_DANO: Record<string, number> = {
   fuego: 0xffa040, "frío": 0x9fe0ff, fuerza: 0xd0a8ff, radiante: 0xffe89a, contundente: 0xfff0d8, cortante: 0xfff0d8, perforante: 0xfff0d8, rayo: 0x8fe0ff, "ácido": 0xa8f060,
 };
 /** Cómo es cada escenario: imagen, color de la luz y qué flota en el aire. */
-export const AMBIENTES: Record<string, { sala: string; motas: number[]; lluvia?: boolean; niebla?: number; petalos?: boolean }> = {
+export interface Ambiente { sala: string; motas: number[]; lluvia?: boolean; niebla?: number; petalos?: boolean }
+export const AMBIENTES: Record<string, Ambiente> = {
   sala: { sala: "sala", motas: [0xffaa46, 0xff6e28, 0xffe28c] },
   "sala-costa": { sala: "sala-costa", motas: [0x9fc0d0, 0xd8e8f0], lluvia: true, niebla: 0x8aa8c0 },
   "sala-bosque": { sala: "sala-bosque", motas: [0xc8f07a, 0x7ae0c8, 0xf0f0a0], niebla: 0x4a8a6a },
@@ -44,7 +45,7 @@ export class Animador {
   /** Si hay un dado esperando, tocar la pantalla lo lanza. */
   alTocar?: () => void;
   temblor = true;
-  ambiente = "sala";
+  ambiente: string | Ambiente = "sala";
   private crear!: (u: Combate["unidades"][number]) => Figura;
   figuras = new Map<string, Figura>();
   anuncio?: GolpeAnunciado;
@@ -132,7 +133,7 @@ export class Animador {
 
   // ---------- montar la sala ----------
   montar(crear: (u: Combate["unidades"][number]) => Figura): void {
-    const am = AMBIENTES[this.ambiente] ?? AMBIENTES.sala;
+    const am = typeof this.ambiente === "string" ? AMBIENTES[this.ambiente] ?? AMBIENTES.sala : this.ambiente;
     this.crear = crear;
     this.mundo.add(this.s.add.image(0, 0, am.sala).setOrigin(0).setDepth(0));
     for (const o of this.c.objetos) {
@@ -838,8 +839,8 @@ export class Animador {
     const f1 = franja(medio - sep - 10, COLOR[a.unidad.clase]), f2 = franja(medio + sep - 10, COLOR[b.unidad.clase]);
     const pose = (u: Figura) => (u.unidad.clase === "mago" || u.unidad.clase === "clerigo" ? 13 : u.unidad.clase === "guerrera" ? 0 : 8);
     // Recortamos la mitad de arriba del cuerpo y la ampliamos: es el primer plano.
-    const g1 = s.add.image(-200, medio - sep - 5, a.unidad.clase, pose(a)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.45, 0.32);
-    const g2 = s.add.image(W + 200, medio + sep - 5, b.unidad.clase, pose(b)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.55, 0.32).setFlipX(true);
+    const g1 = s.add.image(-200, medio - sep - 5, a.unidad.hoja ?? a.unidad.clase, pose(a)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.45, 0.32);
+    const g2 = s.add.image(W + 200, medio + sep - 5, b.unidad.hoja ?? b.unidad.clase, pose(b)).setScale(3).setDepth(722).setCrop(0, 0, 150, 58).setOrigin(0.55, 0.32).setFlipX(true);
     const t = this.titular(medio - 8, e.nombre, 0xffe9a8, 3).setAlpha(0).setDepth(724), k = t.scale;
     t.setScale(k * 1.6);
     capa.add([velo, f1, f2, g1, g2, t]);

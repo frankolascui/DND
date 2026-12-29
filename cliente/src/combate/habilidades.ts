@@ -238,4 +238,10 @@ function quien(c: Combate, u: Unidad, o: Unidad): { u: Unidad; at: Ataque } | un
   return mejor;
 }
 
-export const habilidad = (id: string): Habilidad | undefined => HABILIDADES.find((h) => h.id === id) ?? ESENCIAS.find((h) => h.id === id);
+/** Poderes inventados en la campaña: por dentro son uno de los de arriba, con otro nombre y otra descripción. */
+const INVENTADAS = new Map<string, Habilidad>();
+export function inventar(id: string, deId: string, nombre: string, texto: string): void {
+  const de = HABILIDADES.find((h) => h.id === deId) ?? HABILIDADES[0];
+  INVENTADAS.set(id, { ...de, id, nombre, texto });
+}
+export const habilidad = (id: string): Habilidad | undefined => HABILIDADES.find((h) => h.id === id) ?? ESENCIAS.find((h) => h.id === id) ?? INVENTADAS.get(id);

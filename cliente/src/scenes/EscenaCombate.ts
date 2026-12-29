@@ -16,8 +16,8 @@ import { actor, aplicar, empezar, enUltimaAccion } from "../combate/motor";
 import { objetivos } from "../combate/poderes";
 import { enPie, IMPETU_MAX, probParar, puedeParar, tiene, vivos } from "../combate/reglas";
 import type { Accion, Casilla, Combate, Evento, Unidad } from "../combate/tipos";
-import { Animador } from "../combate/vista/Animador";
-import { cargarArte, RETRATO } from "../combate/vista/arte";
+import { Animador, type Ambiente } from "../combate/vista/Animador";
+import { caraDe, cargarArte } from "../combate/vista/arte";
 import { Figura, ORIGEN_Y, TX, TY } from "../combate/vista/Figura";
 import { Hud, planoDe, ventana, type BotonVentana, type EstadoPanel } from "../combate/vista/Hud";
 import { ajustarPantalla, camaraFija, escala, temblorJusto } from "../combate/vista/pantalla";
@@ -36,6 +36,8 @@ type Modo =
   | { t: "mas" };                                // mira la lista entera de poderes
 
 const AYUDA = "1. Elige una carta.\n2. Elige a quién.\n3. ¡Toca el dado!\n\nTu héroe se acerca solo.\nLa estrella es un consejo.";
+
+export interface CombateExterno { combate: Combate; fondo: Ambiente; alAcabar(c: Combate): void }
 
 export class EscenaCombate extends Phaser.Scene {
   private c!: Combate;
@@ -69,7 +71,11 @@ export class EscenaCombate extends Phaser.Scene {
   /** Si estamos dentro de una expedición, aquí está su estado. */
   private partida?: Partida;
 
-  init(d: { encuentro?: string; dificultad?: Dificultad; expedicion?: boolean }): void {
+  /** Un combate que trae hecho otra escena: la campaña. */
+  private externo?: CombateExterno;
+
+  init(d: { encuentro?: string; dificultad?: Dificultad; expedicion?: boolean; externo?: CombateExterno }): void {
+    this.externo = d.externo;
     this.partida = d.expedicion ? leerPartida() : undefined; this.quienTocaba = "";
     this.encuentro = d.encuentro ?? "entrenamiento"; this.dificultad = d.dificultad ?? "facil";
     this.modo = { t: "espera" }; this.auto = false; this.ordenVisto = 0; this.flechas = []; this.arrastre = undefined;
@@ -78,7 +84,7 @@ export class EscenaCombate extends Phaser.Scene {
 
   async create(): Promise<void> {
     this.events.once("shutdown", () => { this.cerrada = true; paralaMusica(); window.removeEventListener("resize", this.alGirar); });
-    this.c = this.partida ? combateDe(this.partida) : crearCombate(this.encuentro, Math.floor(Math.random() * 2 ** 31), this.dificultad);
+    this.c = this.externo ? this.externo.combate : this.partida ? combateDe(this.partida) : crearCombate(this.encuentro, Math.floor(Math.random() * 2 ** 31), this.dificultad);
     const jefe = this.c.unidades.find((u) => u.tam > 1);
     const plano = planoDe(innerWidth, innerHeight, !!jefe);
     ajustarPantalla(this, plano.ancho, plano.alto);
@@ -101,6 +107,7 @@ export class EscenaCombate extends Phaser.Scene {
     });
     this.an = new Animador(this, this.c, mundo, encima, { alEvento: (e) => this.alEvento(e) });
     if (this.partida) this.an.ambiente = region(this.partida.region).sala;
+    if (this.externo) this.an.ambiente = this.externo.fondo;
     this.an.montar((u) => new Figura(this, mundo, u));
     this.zonas = this.add.graphics().setDepth(0.8); this.marca = this.add.graphics().setDepth(1.5);
     mundo.add([this.zonas, this.marca]);
@@ -273,9 +280,9 @@ export class EscenaCombate extends Phaser.Scene {
     const m = this.modo;
     const id = m.t === "espera" ? this.c.orden[this.ordenVisto] : actor(this.c).id, f = id ? this.an.figuras.get(id) : undefined;
     const e: EstadoPanel = { titulo: "", botones: [] };
-    if (f) e.actor = { nombre: f.unidad.nombre, retrato: RETRATO[f.unidad.clase], pg: f.pg, pgMax: f.unidad.pgMax, enemigo: f.unidad.bando === "enemigos" };
+    if (f) e.actor = { nombre: f.unidad.nombre, retrato: caraDe(f.unidad), pg: f.pg, pgMax: f.unidad.pgMax, enemigo: f.unidad.bando === "enemigos" };
     if (m.t === "espera") e.titulo = f && f.unidad.bando === "enemigos" ? "Turno del enemigo" : "";
-    if (m.t === "espera") e.grupo = [...this.an.figuras.values()].filter((k) => k.unidad.bando === "heroes").map((k) => ({ nombre: k.unidad.nombre, retrato: RETRATO[k.unidad.clase], pg: k.pg, pgMax: k.unidad.pgMax, enemigo: false }));
+    if (m.t === "espera") e.grupo = [...this.an.figuras.values()].filter((k) => k.unidad.bando === "heroes").map((k) => ({ nombre: k.unidad.nombre, retrato: caraDe(k.unidad), pg: k.pg, pgMax: k.unidad.pgMax, enemigo: false }));
     if (m.t === "cartas") {
       const u = actor(this.c), andar = !enUltimaAccion(this.c) && u.turno.movimiento > 0;
       e.titulo = enUltimaAccion(this.c) ? "Has caído: elige tu último golpe" : u.turno.acciones < 1 ? "Aún puedes hacer algo más" : andar ? "Elige una carta, o toca el suelo azul para moverte" : "Elige una carta";
@@ -286,7 +293,7 @@ export class EscenaCombate extends Phaser.Scene {
       e.titulo = `${m.carta.nombre}: ¿a quién?`;
       e.blancos = m.carta.blancos.slice(0, 4).map((b, i) => {
         const o = this.c.unidades.find((x) => x.id === b.id)!;
-        return { nombre: o.nombre, retrato: RETRATO[o.clase], pg: o.pg, pgMax: o.pgMax, prob: o.bando === "enemigos" ? b.prob : undefined, roto: tiene(o, "roto"), consejo: i === 0 };
+        return { nombre: o.nombre, retrato: caraDe(o), pg: o.pg, pgMax: o.pgMax, prob: o.bando === "enemigos" ? b.prob : undefined, roto: tiene(o, "roto"), consejo: i === 0 };
       });
       e.botones = [{ id: "atras", nombre: "Volver" }];
     }
@@ -450,7 +457,7 @@ export class EscenaCombate extends Phaser.Scene {
       { nombre: () => `Temblor: ${this.an.temblor ? "sí" : "no"}`, cierra: false, al: () => { this.an.temblor = !this.an.temblor; guardar("dnd-temblor", this.an.temblor ? "si" : "no"); } },
       { nombre: () => `Dado: ${leer("dnd-dado") === "solo" ? "solo" : "tú"}`, cierra: false, al: () => { guardar("dnd-dado", leer("dnd-dado") === "solo" ? "tocar" : "solo"); this.ajustar(); } },
       { nombre: () => "Ayuda", al: () => this.time.delayedCall(60, () => void this.explicar("Cómo se juega", AYUDA)) },
-      { nombre: () => (this.partida ? "Salir" : "Menú"), al: () => this.scene.start(this.partida ? "EscenaExpedicion" : "EscenaMenu") },
+      { nombre: () => (this.externo ? "Rendirse" : this.partida ? "Salir" : "Menú"), al: () => { if (this.externo) { this.c.fin = "enemigos"; this.externo.alAcabar(this.c); } else this.scene.start(this.partida ? "EscenaExpedicion" : "EscenaMenu"); } },
       { nombre: () => "Seguir", al: () => undefined },
     ]);
   }
@@ -467,6 +474,13 @@ export class EscenaCombate extends Phaser.Scene {
     const gana = this.c.fin === "heroes";
     await this.an.espera(400);
     if (this.cerrada) return;
+    if (this.externo) {
+      if (gana) sonido.victoria(); else sonido.derrota();
+      this.an.aviso(gana ? "¡Victoria!" : "Has caído", gana ? 0xffd76a : 0xff8a7a);
+      await this.an.espera(1100);
+      if (!this.cerrada) this.externo.alAcabar(this.c);
+      return;
+    }
     if (this.partida) {
       const f = leerFaro();
       if (gana) sonido.victoria(); else sonido.derrota();

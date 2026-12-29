@@ -21,6 +21,11 @@ export interface Heroe {
   linajes: string[];                     // en qué se ha ido convirtiendo
   usado: Record<string, number>;         // veces que ha usado cada habilidad en toda la expedición
   rangos: Record<string, Rango>;         // cómo ha evolucionado cada una
+  // Solo en la campaña:
+  propio?: Rasgos;                       // lo que dan su raza, su clase y su carácter
+  afin?: Atributo;                       // atributo con el que pega, si no es FUE ni DES
+  arma?: string;                         // cómo se llama lo que lleva en la mano
+  hoja?: string;                         // su dibujo, si no es el de siempre
 }
 /** Usos que hacen falta para cada evolución de una habilidad. */
 export const USOS_RANGO = [3, 7, 13];
@@ -59,6 +64,7 @@ export function rasgosDe(h: Heroe): Rasgos {
   for (const t of h.talentos) suma(talento(t)?.rasgos);
   for (const e of Object.values(h.equipo)) if (e) suma(objeto(e)?.rasgos);
   for (const x of h.linajes) suma(linaje(x)?.rasgos);
+  suma(h.propio);
   return r;
 }
 export function vidaMax(h: Heroe): number {
@@ -69,6 +75,7 @@ export const frascosMax = (h: Heroe, extra: number): number => 2 + extra + (rasg
 
 export function unidadDe(h: Heroe, x: number, y: number): Unidad {
   const u = crearUnidad(h.clase as Clase, h.id, x, y), r = rasgosDe(h), a = h.atributos;
+  if (h.hoja) u.hoja = h.hoja;
   u.nombre = h.nombre; u.nivel = h.nivel; u.rasgos = r;
   u.aprendidos = [...h.habilidades]; u.rangos = structuredClone(h.rangos);
   u.aura = linaje(h.linajes[h.linajes.length - 1])?.color;
@@ -77,10 +84,10 @@ export function unidadDe(h: Heroe, x: number, y: number): Unidad {
   u.golpes = h.clase === "guerrera" ? (h.nivel >= 5 ? 2 : 1) : h.clase === "clerigo" ? (h.nivel >= 7 ? 2 : 1) : 1;
   // Se pega con el mejor de FUE o DES, salvo que el arma use otro atributo.
   const arma = h.equipo.arma ? objeto(h.equipo.arma) : undefined;
-  const mejor = Math.max(u.mods.fue, u.mods.des, arma?.afin ? u.mods[arma.afin] : -9);
+  const mejor = Math.max(u.mods.fue, u.mods.des, arma?.afin ? u.mods[arma.afin] : -9, h.afin ? u.mods[h.afin] : -9);
   const duelo = h.clase === "guerrera" ? 2 : 0;
   u.ataques = u.ataques.map((x, i) => ({
-    ...x, bono: u.competencia + mejor, tipo: i === 0 && arma?.tipo ? arma.tipo : x.tipo,
+    ...x, nombre: i === 0 && h.arma ? h.arma : x.nombre, bono: u.competencia + mejor, tipo: i === 0 && arma?.tipo ? arma.tipo : x.tipo,
     dano: [x.dano[0], x.dano[1], i === 2 ? 0 : mejor + duelo],
   }));
   // La armadura base cuenta con la DES de partida; si la subes, sube tu defensa (salvo con armadura pesada).

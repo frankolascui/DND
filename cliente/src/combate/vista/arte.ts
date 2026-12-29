@@ -89,5 +89,9 @@ export function marco(s: Phaser.Scene, x: number, y: number, w: number, h: numbe
 
 export const RETRATO: Record<string, number> = { guerrera: 0, picaro: 1, mago: 2, clerigo: 3, cascote: 4, ascua: 5, coloso: 6, ahogado: 7, medusa: 8, cangrejo: 9, farolero: 10, reyCangrejo: 11, leviatan: 12,
   limo: 13, trasgo: 14, huargo: 15, ronin: 16, kitsune: 17, oni: 18, esqueleto: 19, gargola: 20, acolito: 21, reyLimo: 22, shogun: 23, dragon: 24 };
+/** La cara de alguien: un cuadro de la hoja de retratos o, si es un personaje creado, su propia imagen. */
+export type Cara = number | string;
+export const caraDe = (u: { clase: string; hoja?: string }): Cara => (u.hoja ? `${u.hoja}-cara` : RETRATO[u.clase]);
+export const ponCara = (s: Phaser.Scene, x: number, y: number, c: Cara): Phaser.GameObjects.Image => (typeof c === "number" ? s.add.image(x, y, "retratos", c) : s.add.image(x, y, c));
 export const ESTADOS = ["derribado", "asustado", "frenado", "marcado", "iluminado", "bendecido", "esquivando", "escondido",
   "ayudado", "apuntando", "destrabado", "escudo", "cegado", "invisible", "ardiendo", "congelado", "encantado"];

@@ -5,7 +5,7 @@
 // (360 de ancho), que es como se coge un móvil.
 // ============================================================
 import Phaser from "phaser";
-import { cabe, marco, RETRATO, talla, texto } from "./arte";
+import { cabe, caraDe, marco, ponCara, talla, texto, type Cara } from "./arte";
 import { sonido } from "./sonido";
 import type { Figura } from "./Figura";
 
@@ -52,9 +52,9 @@ export class Boton {
   destruir(): void { this.fondo.destroy(); this.texto.destroy(); this.cosas.forEach((c) => c.destroy()); }
 }
 
-export interface DatosActor { nombre: string; retrato: number; pg: number; pgMax: number; enemigo: boolean }
+export interface DatosActor { nombre: string; retrato: Cara; pg: number; pgMax: number; enemigo: boolean }
 export interface VistaCarta { nombre: string; texto: string; icono: number; gratis: boolean; urgente: boolean; consejo: boolean; apagada?: boolean }
-export interface VistaBlanco { nombre: string; retrato: number; pg: number; pgMax: number; prob?: number; roto?: boolean; consejo: boolean }
+export interface VistaBlanco { nombre: string; retrato: Cara; pg: number; pgMax: number; prob?: number; roto?: boolean; consejo: boolean }
 /** Todo lo que hace falta para pintar el panel de abajo. */
 export interface EstadoPanel {
   actor?: DatosActor;
@@ -143,7 +143,7 @@ export class Hud {
     const V = this.plano.vertical, col = V ? 2 : 4, cw = Math.floor(ancho / col), fila = Math.min(118, alto / 2), kr = fila > 100 ? 3 : fila > 68 ? 2 : 1.5, baja = kr === 3 ? 20 : 0, g = this.pon(this.panel, this.s.add.graphics());
     l.forEach((d, i) => {
       const x = x0 + (i % col) * cw + 4, y = y0 + Math.floor(i / col) * fila + (V ? 12 : 13), k = d.pg / d.pgMax, bx = V ? x + 26 * kr + 8 : x + 30, bw = cw - (V ? 26 * kr + 18 : 38);
-      const cara = this.pon(this.panel, this.s.add.image(x, y, "retratos", d.retrato).setOrigin(0).setScale(V ? kr : 1));
+      const cara = this.pon(this.panel, ponCara(this.s, x, y, d.retrato).setOrigin(0).setScale(V ? kr : 1));
       if (k <= 0) cara.setTint(0x5a5464);
       this.pon(this.panel, cabe(texto(this.s, bx, y + (V ? baja : -1), V ? d.nombre : k > 0 ? `${d.pg}` : "Caído", k > 0 ? CREMA : 0xff9a8a, "fuerte"), bw, 1));
       g.fillStyle(0x0c0910).fillRect(bx, y + baja + 16, bw, 8).fillStyle(k > 0.5 ? 0x4fae5a : k > 0.25 ? 0xe0a030 : 0xd8443c).fillRect(bx + 1, y + baja + 17, Math.ceil((bw - 2) * k), 6);
@@ -155,7 +155,7 @@ export class Hud {
   private pintarActor(d: DatosActor): void {
     const { s } = this, { vertical: V, panel: P } = this.plano, x = 9, y = P + 8, p = this.panel;
     this.pon(p, s.add.rectangle(x, y, 56, 56, d.enemigo ? 0xa03a34 : 0xe6bd5c).setOrigin(0));
-    this.pon(p, s.add.image(x + 2, y + 2, "retratos", d.retrato).setOrigin(0).setScale(2), 801);
+    this.pon(p, ponCara(s, x + 2, y + 2, d.retrato).setOrigin(0).setScale(2), 801);
     const n = this.pon(p, texto(s, x + 62, y - 2, d.nombre, d.enemigo ? 0xff9a8a : ORO, "fuerte")), w = V ? 178 : 76;
     cabe(n, w, 2); n.y = y + 15 - n.height / 2;
     const by = y + 32, k = d.pg / d.pgMax, g = this.pon(p, s.add.graphics());
@@ -195,7 +195,7 @@ export class Hud {
     const b = new Boton(s, this.capa, r.x, r.y, r.w, r.h, c.nombre, { al });
     const pon = (o: Phaser.GameObjects.GameObject & { setDepth(n: number): unknown }) => { o.setDepth(802); this.capa.add(o); b.cosas.push(o); return o; };
     const e = V && r.h > 56 ? 1.5 : 1, lado = 26 * e;
-    pon(s.add.image(V ? r.x + 7 : r.x + r.w / 2 - 13, V ? r.y + (r.h - lado) / 2 : r.y + 6, "retratos", c.retrato).setOrigin(0).setScale(V ? e : 1));
+    pon(ponCara(s, V ? r.x + 7 : r.x + r.w / 2 - 13, V ? r.y + (r.h - lado) / 2 : r.y + 6, c.retrato).setOrigin(0).setScale(V ? e : 1));
     const k = c.pg / c.pgMax, g = s.add.graphics(), bx = V ? r.x + lado + 13 : r.x + 6, bw = V ? r.w - lado - 21 : r.w - 12, by = V ? r.y + r.h / 2 - 3 : r.y + 34;
     g.fillStyle(0x0c0910).fillRect(bx, by, bw, 6).fillStyle(0xc23d2a).fillRect(bx + 1, by + 1, Math.max(0, Math.ceil((bw - 2) * k)), 4);
     pon(g);
@@ -276,7 +276,7 @@ export class Hud {
       if (muertos.has(f.id)) continue;
       const ya = i === 0, lado = ya ? 30 : 26;
       this.pon(this.arriba, this.s.add.rectangle(x + (ya ? 1 : 0), 19, lado, lado, ya ? 0xffd76a : f.unidad.bando === "heroes" ? 0x4a78c0 : 0xa03a34), 795);
-      const cara = this.pon(this.arriba, this.s.add.image(x + (ya ? 1 : 0), 19, "retratos", RETRATO[f.unidad.clase]).setCrop(ya ? 0 : 1, ya ? 0 : 1, ya ? 26 : 24, ya ? 26 : 24), 796);
+      const cara = this.pon(this.arriba, ponCara(this.s, x + (ya ? 1 : 0), 19, caraDe(f.unidad)).setCrop(ya ? 0 : 1, ya ? 0 : 1, ya ? 26 : 24, ya ? 26 : 24), 796);
       if (f.caida) cara.setTint(0x666070);
       x += ya ? 33 : 28;
     }

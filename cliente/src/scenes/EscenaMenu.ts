@@ -8,6 +8,7 @@ import { Boton, planoDe, ventana } from "../combate/vista/Hud";
 import { activarSonido } from "../combate/vista/sonido";
 import { ajustarPantalla, camaraFija } from "../combate/vista/pantalla";
 import { guardar, leer } from "../combate/vista/ajustes";
+import { leerCampana } from "../campana/guardado";
 import { leerPartida } from "../expedicion/guardado";
 
 const CREDITOS = "This work includes material from the System Reference Document 5.2.1 (\"SRD 5.2.1\") by Wizards of the Coast LLC, "
@@ -39,15 +40,16 @@ export class EscenaMenu extends Phaser.Scene {
     capa.add(texto(this, medio, ty, "DND", 0xffd76a, "gotica").setOrigin(0.5).setScale(5));
 
     // Lo principal, arriba y en grande. Los combates sueltos quedan debajo, más pequeños.
-    const sigue = !!leerPartida(), ew = V ? 300 : 260, ey = V ? 276 : 90;
-    const e = new Boton(this, capa, medio - ew / 2, ey, ew, V ? 62 : 48, sigue ? "Seguir expedición" : "Expedición", { grande: 2, prof: 10, color: 0xffd76a, al: () => { activarSonido(); this.scene.start("EscenaExpedicion"); } }).estado(false, true);
+    const ew = V ? 300 : 260, ey = V ? 268 : 84;
+    const e = new Boton(this, capa, medio - ew / 2, ey, ew, V ? 60 : 44, leerCampana() ? "Seguir campaña" : "Campaña", { grande: 2, prof: 10, color: 0xffd76a, al: () => { activarSonido(); this.scene.start("EscenaCampana"); } }).estado(false, true);
     this.tweens.add({ targets: e.fondo, alpha: 0.7, duration: 600, yoyo: true, repeat: -1 });
-    capa.add(texto(this, medio, ey + (V ? 72 : 56), "Explora, absorbe criaturas y evoluciona", 0xf0dcc8).setOrigin(0.5).setDepth(11));
+    capa.add(texto(this, medio, ey + (V ? 70 : 51), "Crea tu héroe. La historia la inventáis la IA y tú", 0xf0dcc8).setOrigin(0.5).setDepth(11));
+    new Boton(this, capa, medio - ew / 2, ey + (V ? 86 : 61), ew, V ? 44 : 32, leerPartida() ? "Seguir expedición" : "Expedición", { grande: 2, prof: 10, al: () => { activarSonido(); this.scene.start("EscenaExpedicion"); } });
 
     // Los combates van en orden, y el siguiente que te toca brilla.
     let dif: Dificultad = leer("dnd-dificultad") === "normal" ? "normal" : "facil";
     const hecho = (id: string) => !!leer(`dnd-hecho-${id}`), toca = ENCUENTROS.find((e) => !hecho(e.id))?.id;
-    const bw = V ? 264 : 260, bh = V ? 38 : 34, x0 = medio - bw / 2, y0 = V ? 372 : 158, paso = bh + 5;
+    const bw = V ? 264 : 260, bh = V ? 36 : 30, x0 = medio - bw / 2, y0 = V ? 412 : 186, paso = bh + 5;
     ENCUENTROS.forEach((e, i) => {
       const b = new Boton(this, capa, x0, y0 + i * paso, bw, bh, `${hecho(e.id) ? "· " : ""}${e.nombre}`, { grande: 2, prof: 10, color: hecho(e.id) ? 0xa8f098 : undefined, al: () => { activarSonido(); this.scene.start("EscenaCombate", { encuentro: e.id, dificultad: dif }); } });
       if (e.id === toca) b.texto.setTint(0xffe9a8);

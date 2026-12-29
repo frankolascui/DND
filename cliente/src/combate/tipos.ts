@@ -126,6 +126,7 @@ export interface Unidad {
   aura?: string;                         // color de los enemigos de élite y de los linajes
   rangos: Record<string, Rango>;         // cuánto ha evolucionado cada habilidad
   usado: Record<string, number>;         // veces que ha usado cada una en este combate
+  hoja?: string;                         // su dibujo propio, si no usa el de su clase
   escala?: number;                       // las crías de limo se dibujan más pequeñas
 }
 

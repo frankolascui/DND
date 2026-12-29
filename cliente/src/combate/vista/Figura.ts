@@ -11,7 +11,7 @@ export const TX = 32, TY = 24, ORIGEN_Y = 118; // tamaño de casilla y dónde em
 
 interface Medidas { pieX: number; pieY: number; ancho: number; alto: number; miraDerecha: boolean; cabeza: number }
 const HEROE: Medidas = { pieX: 62, pieY: 102, ancho: 150, alto: 112, miraDerecha: true, cabeza: 84 };
-const MEDIDAS: Record<string, Medidas> = {
+export const MEDIDAS: Record<string, Medidas> = {
   guerrera: HEROE, picaro: { ...HEROE, cabeza: 76 }, mago: { ...HEROE, cabeza: 92 }, clerigo: HEROE,
   cascote: { pieX: 48, pieY: 76, ancho: 96, alto: 84, miraDerecha: true, cabeza: 64 },
   ascua: { pieX: 36, pieY: 62, ancho: 72, alto: 78, miraDerecha: true, cabeza: 54 },
@@ -62,12 +62,12 @@ export class Figura {
   casilla: Casilla;
 
   constructor(private s: Phaser.Scene, private capa: Phaser.GameObjects.Layer, u: Unidad) {
-    this.id = u.id; this.unidad = u; this.pg = u.pg; this.guardia = u.guardiaMax; this.hoja = u.clase; this.m = MEDIDAS[u.clase];
+    this.id = u.id; this.unidad = u; this.pg = u.pg; this.guardia = u.guardiaMax; this.hoja = u.hoja ?? u.clase; this.m = u.hoja ? HEROE : MEDIDAS[u.clase];
     this.casilla = { x: u.x, y: u.y };
     const p = this.punto(u);
     const r = u.tam > 1 ? 118 : u.clase === "ascua" || u.clase === "medusa" ? 20 : ["cangrejo", "huargo"].includes(u.clase) ? 52 : u.clase === "oni" || u.clase === "gargola" ? 46 : 36, k = u.escala ?? 1;
     this.sombra = s.add.ellipse(p.x, p.y, r * k, r * k * 0.3, 0x08060c, 0.55);
-    this.sprite = s.add.sprite(p.x, p.y, u.clase, 0).setScale(k);
+    this.sprite = s.add.sprite(p.x, p.y, this.hoja, 0).setScale(k);
     if (k !== 1) this.m = { ...this.m, cabeza: this.m.cabeza * k };
     this.barra = s.add.graphics();
     capa.add([this.sombra, this.sprite, this.barra]);

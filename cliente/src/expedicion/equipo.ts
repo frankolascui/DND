@@ -61,5 +61,8 @@ export const EQUIPO: Objeto[] = [
   amuleto("reloj", "Reloj parado", 3, "Contragolpe y +1 a la defensa.", { contragolpe: 3, ca: 1 }),
   amuleto("estrella", "Estrella del norte", 4, "+3 a acertar, 3 de Ímpetu y +2 repeticiones.", { acierto: 3, impetu: 3, fortuna: 2 }),
 ];
-export const objeto = (id: string): Objeto | undefined => EQUIPO.find((x) => x.id === id);
+/** Objetos que se inventan en la campaña. */
+const INVENTADOS = new Map<string, Objeto>();
+export const inventarObjeto = (o: Objeto): void => { INVENTADOS.set(o.id, o); };
+export const objeto = (id: string): Objeto | undefined => EQUIPO.find((x) => x.id === id) ?? INVENTADOS.get(id);
 export const PRECIO: Record<Rareza, number> = { 1: 40, 2: 75, 3: 130, 4: 220 };
