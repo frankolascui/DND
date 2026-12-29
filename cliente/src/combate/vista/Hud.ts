@@ -5,7 +5,7 @@
 // (360 de ancho), que es como se coge un móvil.
 // ============================================================
 import Phaser from "phaser";
-import { RETRATO, texto } from "./arte";
+import { cabe, marco, RETRATO, talla, texto } from "./arte";
 import { sonido } from "./sonido";
 import type { Figura } from "./Figura";
 
@@ -35,9 +35,9 @@ export class Boton {
   private apagado = false; private activo = false; private dentro = false;
   constructor(s: Phaser.Scene, capa: Capa, x: number, y: number, w: number, h: number, t: string, private op: OpcionesBoton) {
     const prof = op.prof ?? 800;
-    this.fondo = s.add.nineslice(x, y, "boton", NORMAL, w, h, 8, 8, 8, 8).setOrigin(0).setDepth(prof).setInteractive({ useHandCursor: true });
-    this.texto = texto(s, x + w / 2, y + h / 2, t, op.color ?? CREMA).setOrigin(0.5).setDepth(prof + 1).setScale(op.grande ?? 1);
-    if (this.texto.width > w - 8) this.texto.setScale(1);
+    this.fondo = marco(s, x, y, w, h, "boton", NORMAL).setDepth(prof).setInteractive({ useHandCursor: true });
+    this.texto = texto(s, x + w / 2, y + h / 2, t, op.color ?? CREMA, "fuerte").setOrigin(0.5).setDepth(prof + 1);
+    cabe(this.texto, w - 14, op.grande ?? 1);
     capa.add([this.fondo, this.texto]);
     this.fondo.on("pointerover", () => { this.dentro = true; this.pintar(); op.entra?.(); });
     this.fondo.on("pointerout", () => { this.dentro = false; this.pintar(); });
@@ -96,7 +96,7 @@ export class Hud {
       this.pon(this.fijos, s.add.rectangle(0, 0, W, plano.vista.y, 0x0c0910).setOrigin(0), 780);
       this.pon(this.fijos, s.add.rectangle(0, P, W, H - P, 0x0c0910).setOrigin(0), 780);
     }
-    this.pon(this.fijos, s.add.nineslice(0, P, "panel", 0, W, H - P, 14, 14, 14, 14).setOrigin(0), 790);
+    this.pon(this.fijos, marco(s, 0, P, W, H - P), 790);
     const [gx, gy] = V ? [268, P + 34] : [522, 305];
     this.pon(this.fijos, texto(s, V ? 261 : 514, V ? P + 10 : 270, "Golpe juntos", 0xffb35a).setVisible(V));
     for (let i = 0; i < 6; i++) this.gemas.push(this.pon(this.fijos, s.add.image(gx + i * 15 + (V ? 0 : 6), gy, "gema", i < this.valorImpetu ? 1 : 0)));
@@ -121,9 +121,9 @@ export class Hud {
 
     // La zona de cartas: de pie son 2x2; tumbado, una fila.
     const x0 = V ? 9 : 152, y0 = V ? P + 86 : P + 6, ancho = V ? W - 18 : 354, alto = V ? H - 46 - y0 : 60;
-    if (e.grupo) this.grupo(e.grupo, x0, y0, ancho);
-    if (e.cartas) this.rejilla(e.cartas.length, V ? (e.cartas.length < 3 ? 1 : 2) : e.cartas.length > 4 ? 3 : 4, x0, y0, ancho, alto, V ? (e.cartas.length > 4 ? 84 : 74) : 60, 4).forEach((r, i) => this.carta(e.cartas![i], r, () => this.al.carta(i)));
-    if (e.blancos) this.rejilla(e.blancos.length, V ? 2 : Math.min(6, Math.max(4, e.blancos.length)), x0, y0, ancho, alto, V ? 60 : 60, 6).forEach((r, i) => this.blanco(e.blancos![i], r, () => this.al.blanco(i)));
+    if (e.grupo) this.grupo(e.grupo, x0, y0, ancho, alto);
+    if (e.cartas) this.rejilla(e.cartas.length, V ? (e.cartas.length < 3 ? 1 : 2) : e.cartas.length > 4 ? 3 : 4, x0, y0, ancho, alto, V ? 98 : 60, 4).forEach((r, i) => this.carta(e.cartas![i], r, () => this.al.carta(i)));
+    if (e.blancos) this.rejilla(e.blancos.length, V ? 2 : Math.min(6, Math.max(4, e.blancos.length)), x0, y0, ancho, alto, V ? 80 : 60, 6).forEach((r, i) => this.blanco(e.blancos![i], r, () => this.al.blanco(i)));
     if (e.lista) this.lista(e.lista);
     this.marcada = Math.max(0, (e.cartas ?? e.blancos ?? []).findIndex((c) => c.consejo));
 
@@ -139,15 +139,15 @@ export class Hud {
     const filas = Math.max(this.plano.vertical ? 2 : 1, Math.ceil(n / col)), cw = (w - (col - 1) * g) / col, ch = Math.min(maxH, (h - (filas - 1) * g) / filas);
     return Array.from({ length: n }, (_, i) => ({ x: Math.round(x + (i % col) * (cw + g)), y: Math.round(y + Math.floor(i / col) * (ch + g)), w: Math.floor(cw), h: Math.floor(ch) }));
   }
-  private grupo(l: DatosActor[], x0: number, y0: number, ancho: number): void {
-    const V = this.plano.vertical, col = V ? 2 : 4, cw = Math.floor(ancho / col), g = this.pon(this.panel, this.s.add.graphics());
+  private grupo(l: DatosActor[], x0: number, y0: number, ancho: number, alto: number): void {
+    const V = this.plano.vertical, col = V ? 2 : 4, cw = Math.floor(ancho / col), fila = Math.min(118, alto / 2), kr = fila > 100 ? 3 : fila > 68 ? 2 : 1.5, baja = kr === 3 ? 20 : 0, g = this.pon(this.panel, this.s.add.graphics());
     l.forEach((d, i) => {
-      const x = x0 + (i % col) * cw + 4, y = y0 + Math.floor(i / col) * 62 + (V ? 12 : 5), k = d.pg / d.pgMax, bx = V ? x + 46 : x + 30, bw = cw - (V ? 58 : 38);
-      const cara = this.pon(this.panel, this.s.add.image(x, y, "retratos", d.retrato).setOrigin(0).setScale(V ? 1.5 : 1));
+      const x = x0 + (i % col) * cw + 4, y = y0 + Math.floor(i / col) * fila + (V ? 12 : 13), k = d.pg / d.pgMax, bx = V ? x + 26 * kr + 8 : x + 30, bw = cw - (V ? 26 * kr + 18 : 38);
+      const cara = this.pon(this.panel, this.s.add.image(x, y, "retratos", d.retrato).setOrigin(0).setScale(V ? kr : 1));
       if (k <= 0) cara.setTint(0x5a5464);
-      this.pon(this.panel, texto(this.s, bx, y - 1, V ? d.nombre : k > 0 ? `${d.pg}` : "Caído", k > 0 ? CREMA : 0xff9a8a));
-      g.fillStyle(0x0c0910).fillRect(bx, y + 16, bw, 8).fillStyle(k > 0.5 ? 0x4fae5a : k > 0.25 ? 0xe0a030 : 0xd8443c).fillRect(bx + 1, y + 17, Math.ceil((bw - 2) * k), 6);
-      if (V) this.pon(this.panel, texto(this.s, bx, y + 25, k > 0 ? `${d.pg} de ${d.pgMax}` : "Caído", k > 0 ? 0xc8bcd4 : 0xff9a8a));
+      this.pon(this.panel, cabe(texto(this.s, bx, y + (V ? baja : -1), V ? d.nombre : k > 0 ? `${d.pg}` : "Caído", k > 0 ? CREMA : 0xff9a8a, "fuerte"), bw, 1));
+      g.fillStyle(0x0c0910).fillRect(bx, y + baja + 16, bw, 8).fillStyle(k > 0.5 ? 0x4fae5a : k > 0.25 ? 0xe0a030 : 0xd8443c).fillRect(bx + 1, y + baja + 17, Math.ceil((bw - 2) * k), 6);
+      if (V) this.pon(this.panel, texto(this.s, bx, y + baja + 25, k > 0 ? `${d.pg} de ${d.pgMax}` : "Caído", k > 0 ? 0xc8bcd4 : 0xff9a8a));
     });
   }
   private latir(o: Phaser.GameObjects.NineSlice): void { this.s.tweens.add({ targets: o, alpha: 0.6, duration: 420, yoyo: true, repeat: -1, ease: "Sine.InOut" }); }
@@ -156,12 +156,12 @@ export class Hud {
     const { s } = this, { vertical: V, panel: P } = this.plano, x = 9, y = P + 8, p = this.panel;
     this.pon(p, s.add.rectangle(x, y, 56, 56, d.enemigo ? 0xa03a34 : 0xe6bd5c).setOrigin(0));
     this.pon(p, s.add.image(x + 2, y + 2, "retratos", d.retrato).setOrigin(0).setScale(2), 801);
-    const n = this.pon(p, texto(s, x + 62, y - 2, d.nombre, d.enemigo ? 0xff9a8a : ORO)), w = V ? 178 : 76;
-    if (n.width * 2 <= (V ? 186 : 78)) n.setScale(2); else n.setMaxWidth(w);
+    const n = this.pon(p, texto(s, x + 62, y - 2, d.nombre, d.enemigo ? 0xff9a8a : ORO, "fuerte")), w = V ? 178 : 76;
+    cabe(n, w, 2); n.y = y + 15 - n.height / 2;
     const by = y + 32, k = d.pg / d.pgMax, g = this.pon(p, s.add.graphics());
     g.fillStyle(0x0c0910).fillRect(x + 62, by, w, 10).fillStyle(k > 0.5 ? 0x4fae5a : k > 0.25 ? 0xe0a030 : 0xd8443c).fillRect(x + 63, by + 1, Math.ceil((w - 2) * k), 8)
       .fillStyle(0xffffff, 0.3).fillRect(x + 63, by + 1, Math.ceil((w - 2) * k), 3);
-    this.pon(p, texto(s, x + 62, by + 9, `${V ? "Vida " : ""}${d.pg} de ${d.pgMax}`));
+    this.pon(p, texto(s, x + 62, by + 11, `${V ? "Vida " : ""}${d.pg} de ${d.pgMax}`));
   }
   private titulo(t: string): void {
     const { s } = this, { vertical: V, panel: P, ancho: W } = this.plano;
@@ -175,15 +175,18 @@ export class Hud {
     const pon = (o: Phaser.GameObjects.GameObject & { setDepth(n: number): unknown }) => { o.setDepth(802); this.capa.add(o); b.cosas.push(o); };
     if (V) {
       pon(s.add.image(r.x + 25, r.y + r.h / 2, "iconos", c.icono).setScale(2));
-      const hueco = r.w - 54;
-      if (b.texto.width > hueco) b.texto.setScale(1);
-      b.texto.setOrigin(0, 0.5).setPosition(r.x + 48, r.y + (r.h > 52 ? 21 : r.h / 2));
-      if (r.h > 52) pon(texto(s, r.x + 48, r.y + 34, c.texto, 0xc8bcd4).setMaxWidth(hueco).setLineSpacing(-4));
+      const hueco = r.w - 54 - (c.gratis && r.h <= 52 ? (V ? 26 : 8) : 0); // sitio para «gratis»
+      cabe(b.texto, hueco, 2).setOrigin(0, 0.5);
+      if (r.h > 52) { // nombre y explicación, centrados juntos en la carta
+        const d = texto(s, r.x + 50, 0, c.texto, 0xc8bcd4).setMaxWidth(hueco), alto = Math.min(r.h - 10, 20 + d.height), y = r.y + (r.h - alto) / 2;
+        if (d.height > r.h - 28) d.setScale(0.88).setMaxWidth(hueco);
+        b.texto.setPosition(r.x + 50, y + 9); d.y = y + 20; pon(d);
+      } else b.texto.setPosition(r.x + 50, r.y + r.h / 2);
     } else if (r.h < 45) { // seis cartas en tumbado: icono a la izquierda y nombre al lado
       pon(s.add.image(r.x + 15, r.y + r.h / 2, "iconos", c.icono));
-      b.texto.setOrigin(0, 0.5).setPosition(r.x + 28, r.y + r.h / 2).setMaxWidth(r.w - 34).setLineSpacing(-5);
+      b.texto.setOrigin(0, 0.5).setPosition(r.x + 28, r.y + r.h / 2); cabe(b.texto, r.w - 36);
     } else { pon(s.add.image(r.x + r.w / 2, r.y + 23, "iconos", c.icono).setScale(2)); b.texto.setPosition(r.x + r.w / 2, r.y + r.h - 12); }
-    if (c.gratis) pon(texto(s, r.x + r.w - 6, r.y + 4, V ? "gratis" : "+", 0x9be38a, V ? "mini" : "letra").setOrigin(1, 0));
+    if (c.gratis) pon(texto(s, r.x + r.w - 7, r.y + 4, V ? "gratis" : "+", 0x9be38a, "fuerte").setOrigin(1, 0).setScale(V ? 0.8 : 1.2));
     if (c.consejo) { pon(s.add.image(r.x + 9, r.y + 8, "iconos", 1).setScale(0.8)); this.latir(b.fondo); }
     this.botones.push(b); this.elegibles.push(b);
   }
@@ -198,8 +201,8 @@ export class Hud {
     pon(g);
     const color = c.prob === undefined ? 0xa8f098 : c.prob >= 0.7 ? 0xa8f098 : c.prob >= 0.45 ? 0xffd76a : 0xff9a8a;
     const pct = c.prob === undefined ? `${c.pg} de ${c.pgMax}` : `${Math.round(c.prob * 100)} %`;
-    if (V) { b.texto.setOrigin(0, 0.5).setPosition(bx, r.y + (r.h > 40 ? 12 : 9)); pon(texto(s, bx, by + 7, c.prob === undefined ? pct : `${c.roto ? "¡crítico!" : "acierta"} ${pct}`, c.roto ? ORO : color)); }
-    else { b.texto.setVisible(false); pon(texto(s, r.x + r.w / 2, r.y + r.h - 11, pct, color).setOrigin(0.5)); }
+    if (V) { cabe(b.texto, bw).setOrigin(0, 0.5).setPosition(bx, r.y + (r.h > 40 ? r.h / 2 - 14 : 9)); pon(texto(s, bx, by + 8, c.prob === undefined ? pct : `${c.roto ? "¡crítico!" : "acierta"} ${pct}`, c.roto ? ORO : color)); }
+    else { b.texto.setVisible(false); pon(texto(s, r.x + r.w / 2, r.y + r.h - 11, pct, color, "fuerte").setOrigin(0.5)); }
     if (c.consejo) { pon(s.add.image(r.x + r.w - 9, r.y + 9, "iconos", 1).setScale(0.8)); this.latir(b.fondo); }
     this.botones.push(b); this.elegibles.push(b);
   }
@@ -208,15 +211,15 @@ export class Hud {
     const { s } = this, { vertical: V, ancho: W, panel: P, alto: H } = this.plano, col = V ? 2 : 3;
     const filas = Math.ceil(l.length / col), h = Math.min(V ? 34 : 30, 34), alto = filas * (h + 3) + 40;
     const y = V ? H - 46 - alto : P - alto - 2;
-    this.pon(this.panel, s.add.nineslice(2, y, "panel", 0, W - 4, alto, 14, 14, 14, 14).setOrigin(0).setInteractive(), 810);
-    const desc = this.pon(this.panel, texto(s, 12, y + alto - 33, "Toca uno", 0xd8cfe0).setMaxWidth(W - 26).setLineSpacing(-3), 812);
+    this.pon(this.panel, marco(s, 2, y, W - 4, alto).setInteractive(), 810);
+    const desc = this.pon(this.panel, texto(s, 12, y + alto - 33, "Toca uno", 0xd8cfe0).setMaxWidth(W - 26), 812);
     const cw = Math.floor((W - 24) / col);
     l.forEach((c, i) => {
       const x = 12 + (i % col) * cw, by = y + 9 + Math.floor(i / col) * (h + 3);
       const cuenta = () => desc.setText(c.texto);
       const b = new Boton(s, this.capa, x, by, cw - 3, h, c.nombre, { al: () => this.al.lista(i), prof: 811, entra: cuenta }).estado(!!c.apagada);
       b.texto.setOrigin(0, 0.5).setX(x + 28);
-      if (b.texto.width > cw - 32) b.texto.setMaxWidth(cw - 32).setLineSpacing(-6);
+      cabe(b.texto, cw - 38);
       const ic = s.add.image(x + 15, by + h / 2, "iconos", c.icono).setDepth(813).setAlpha(c.apagada ? 0.35 : 1);
       this.capa.add(ic); b.cosas.push(ic); this.botones.push(b); this.elegibles.push(b);
     });
@@ -235,15 +238,15 @@ export class Hud {
   /** Un golpe va a dar a un héroe: ¿lo intenta parar o lo aguanta? */
   parar(quien: string, prob: number): Promise<boolean> {
     return new Promise((si) => {
-      const p = this.plano, V = p.vertical, w = V ? 168 : 170, cx = p.ancho / 2, y = V ? p.panel + 118 : p.vista.y + p.vista.h - 74, h = V ? 62 : 48, cosas: { destroy(): void }[] = [];
+      const p = this.plano, V = p.vertical, w = V ? 168 : 170, cx = p.ancho / 2, y = V ? p.panel + Math.max(118, (p.alto - p.panel) / 2 - 40) : p.vista.y + p.vista.h - 74, h = V ? 62 : 48, cosas: { destroy(): void }[] = [];
       const pon = <T extends Phaser.GameObjects.GameObject>(o: T): T => { this.capa.add(o); cosas.push(o); return o; };
       if (V) pon(this.s.add.rectangle(5, p.panel + 5, p.ancho - 10, p.alto - p.panel - 10, 0x15101e).setOrigin(0).setDepth(860));
       else pon(this.s.add.rectangle(cx - 186, y - 46, 372, h + 54, 0x15101e, 0.92).setOrigin(0).setDepth(860));
-      const t = pon(texto(this.s, cx, y - 26, `¡Golpe a ${quien}!`, ORO).setOrigin(0.5).setDepth(861).setScale(2)); if (t.width > p.ancho - 16) t.setScale(1);
+      const t = pon(texto(this.s, cx, y - 26, `¡Golpe a ${quien}!`, ORO, "gotica").setOrigin(0.5).setDepth(861)); cabe(t, p.ancho - 24, 2);
       const fin = (v: boolean) => { this.responder = undefined; this.s.tweens.killTweensOf(a.fondo); a.destruir(); b.destruir(); cosas.forEach((o) => o.destroy()); si(v); };
       const a = new Boton(this.s, this.capa, cx - w - 3, y, w, h, `¡Parar! ${Math.round(prob * 100)} %`, { prof: 870, grande: 2, color: ORO, al: () => fin(true) }).estado(false, true);
       const b = new Boton(this.s, this.capa, cx + 3, y, w, h, "Aguantar", { prof: 870, grande: 2, al: () => fin(false) });
-      if (V) pon(texto(this.s, cx, y + h + 16, "Si lo paras, no te hace daño y pierde guardia.\nSi fallas, duele la mitad más.", 0xc8bcd4).setOrigin(0.5, 0).setCenterAlign().setDepth(861).setScale(p.alto - y - h > 90 ? 2 : 1).setMaxWidth(p.ancho - 24));
+      if (V) pon(texto(this.s, cx, y + h + 16, "Si lo paras, no te hace daño y pierde guardia.\nSi fallas, duele la mitad más.", 0xc8bcd4).setOrigin(0.5, 0).setCenterAlign().setDepth(861).setScale(p.alto - y - h > 90 ? 1.35 : 1).setMaxWidth(p.ancho - 34));
       this.latir(a.fondo);
       this.responder = fin;
     });
@@ -280,7 +283,7 @@ export class Hud {
   }
   ponerJefe(f: Figura): void {
     const V = this.plano.vertical, x = V ? 180 : 407;
-    this.pon(this.fijos, texto(this.s, x, V ? 36 : 3, f.unidad.nombre, ORO, "gotica").setOrigin(0.5, 0), 797);
+    this.pon(this.fijos, texto(this.s, x, V ? 44 : 11, f.unidad.nombre, ORO, "gotica").setOrigin(0.5), 797);
     this.jefe = { f, barra: this.pon(this.fijos, this.s.add.graphics(), 796), ve: this.jefe?.ve ?? f.pg };
   }
   /** Se llama en cada fotograma: la parte blanca baja despacio tras un golpe. */
@@ -299,15 +302,14 @@ export class Hud {
 
 export interface BotonVentana { nombre: () => string; al: () => void; cierra?: boolean }
 /** Ventana centrada con título, texto y botones. */
-export function ventana(s: Phaser.Scene, capa: Capa, W: number, H: number, titulo: string, cuerpo: string, botones: BotonVentana[], grande = true): void {
-  const cosas: { destroy(): void }[] = [], bs: Boton[] = [], w = Math.min(W - 16, grande ? 420 : 500), e = grande ? 2 : 1;
-  const t = texto(s, W / 2, 0, cuerpo, 0xe8dff0).setOrigin(0.5, 0).setScale(e).setMaxWidth(w - 34).setCenterAlign().setLineSpacing(grande ? -3 : 0).setDepth(902);
+export function ventana(s: Phaser.Scene, capa: Capa, W: number, H: number, titulo: string, cuerpo: string, botones: BotonVentana[], grande = true): () => void {
+  const cosas: { destroy(): void }[] = [], bs: Boton[] = [], w = Math.min(W - 16, grande ? 420 : 500), e = grande ? 1.4 : 1;
+  const t = texto(s, W / 2, 0, cuerpo, 0xe8dff0).setOrigin(0.5, 0).setScale(e).setMaxWidth(w - 34).setCenterAlign().setDepth(902);
   const filas = Math.ceil(botones.length / 2), bh = 34, h = 58 + (cuerpo ? t.height + 10 : 0) + filas * (bh + 5) + 8, y = Math.max(2, Math.round((H - h) / 2));
   t.setY(y + 46);
   const velo = s.add.rectangle(0, 0, W, H, 0x05030a, 0.7).setOrigin(0).setDepth(900).setInteractive();
-  const f = s.add.nineslice((W - w) / 2, y, "panel", 0, w, h, 14, 14, 14, 14).setOrigin(0).setDepth(901);
-  const ti = texto(s, W / 2, y + 9, titulo, ORO, "gotica").setOrigin(0.5, 0).setDepth(902);
-  if (ti.width * 2 < w - 30) ti.setScale(2);
+  const f = marco(s, (W - w) / 2, y, w, h).setDepth(901);
+  const ti = cabe(texto(s, W / 2, y + 26, titulo, ORO, "gotica").setOrigin(0.5).setDepth(902), w - 40, 2);
   capa.add([velo, f, t, ti]); cosas.push(velo, f, t, ti);
   const cerrar = () => { cosas.forEach((c) => c.destroy()); bs.forEach((b) => b.destruir()); };
   const bw = (w - 34) / 2;
@@ -320,4 +322,5 @@ export function ventana(s: Phaser.Scene, capa: Capa, W: number, H: number, titul
     } });
     bs.push(boton);
   });
+  return cerrar;
 }

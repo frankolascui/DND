@@ -371,7 +371,7 @@ Dos ideas vienen de otros juegos, traducidas a reglas de D&D:
 
 ### Las imágenes
 
-Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `pillow`, `scipy` y `fonttools`): `python3 sprites.py` hace los héroes y el Coloso, `python3 bestias.py` las criaturas del mar, `python3 mares.py` los escenarios y `python3 resto.py interfaz` los iconos y paneles. El resultado está en `src/arte/`, así que no necesitas Python para jugar.
+Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `pillow`, `scipy` y `fonttools`): `python3 sprites.py` hace los héroes y el Coloso, `python3 bestias.py` las criaturas del mar, `python3 mares.py` los escenarios y `python3 resto.py interfaz` los iconos. Las letras (Cinzel y Alegreya Sans) las prepara `python3 letras.py`, y los marcos de paneles y botones, `python3 marcos.py`; esos dos se dibujan en grande y se encogen con suavidad, para que se lean nítidos en cualquier móvil (mira `pantalla.ts`). El resultado está en `src/arte/`, así que no necesitas Python para jugar.
 
 ### Ejercicios del combate
 

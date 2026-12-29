@@ -20,6 +20,7 @@ import { Animador } from "../combate/vista/Animador";
 import { cargarArte, RETRATO } from "../combate/vista/arte";
 import { Figura, ORIGEN_Y, TX, TY } from "../combate/vista/Figura";
 import { Hud, planoDe, ventana, type BotonVentana, type EstadoPanel } from "../combate/vista/Hud";
+import { ajustarPantalla, camaraFija, escala, temblorJusto } from "../combate/vista/pantalla";
 import { activarSonido, estaMudo, hayMusica, musica, paralaMusica, ponerMusica, silenciar, sonido } from "../combate/vista/sonido";
 import { guardar, leer } from "../combate/vista/ajustes";
 import { guardarFaro, guardarPartida, leerFaro, leerPartida } from "../expedicion/guardado";
@@ -60,6 +61,7 @@ export class EscenaCombate extends Phaser.Scene {
   private dificultad: Dificultad = "facil";
   private cerrada = false;
   private ventanaAbierta = false;
+  private rehacerVentana?: () => void;   // al girar el móvil, la ventana abierta se vuelve a colocar
   private arrastre?: { x: number; y: number; movido: boolean; ui: boolean };
 
   constructor() { super("EscenaCombate"); }
@@ -79,13 +81,13 @@ export class EscenaCombate extends Phaser.Scene {
     this.c = this.partida ? combateDe(this.partida) : crearCombate(this.encuentro, Math.floor(Math.random() * 2 ** 31), this.dificultad);
     const jefe = this.c.unidades.find((u) => u.tam > 1);
     const plano = planoDe(innerWidth, innerHeight, !!jefe);
-    this.scale.setGameSize(plano.ancho, plano.alto);
+    ajustarPantalla(this, plano.ancho, plano.alto);
     await cargarArte(this);
     if (this.cerrada) return;
 
     const mundo = this.mundo = this.add.layer(), encima = this.capaHud = this.add.layer();
     // Dos cámaras: la del mundo se mueve, tiembla y hace zoom; la del HUD se queda quieta.
-    this.camHud = this.cameras.add(0, 0, plano.ancho, plano.alto);
+    this.camHud = this.cameras.add(0, 0, 10, 10);
     encima.cameraFilter |= this.cameras.main.id;
     mundo.cameraFilter |= this.camHud.id;
 
@@ -129,18 +131,19 @@ export class EscenaCombate extends Phaser.Scene {
   private alGirar = (): void => {
     if (!this.lista || this.cerrada) return;
     const p = planoDe(innerWidth, innerHeight, this.c.unidades.some((u) => u.tam > 1));
-    if (p.vertical === this.hud.plano.vertical && p.alto === this.hud.plano.alto) return;
-    this.scale.setGameSize(p.ancho, p.alto);
+    if (p.vertical === this.hud.plano.vertical && p.alto === this.hud.plano.alto) { ajustarPantalla(this, p.ancho, p.alto); this.encajar(); return; }
+    ajustarPantalla(this, p.ancho, p.alto);
     this.hud.montar(p); this.encajar(); this.ajustar(); this.pintarOrden();
+    if (this.ventanaAbierta) this.rehacerVentana?.();
     if (this.modo.t !== "espera") this.ponerModo(this.modo);
   };
   private encajar(): void {
     const p = this.hud.plano, cam = this.cameras.main, u = this.c.unidades[0];
-    this.camHud.setSize(p.ancho, p.alto);
-    cam.setViewport(p.vista.x, p.vista.y, p.vista.w, p.vista.h).setBounds(0, 0, 640, p.vertical ? 310 : 318);
+    camaraFija(this.camHud, p.ancho, p.alto); temblorJusto(cam);
+    cam.setViewport(p.vista.x * escala, p.vista.y * escala, p.vista.w * escala, p.vista.h * escala).setBounds(0, 0, 640, p.vertical ? 310 : 318);
     this.an.ancho = p.ancho; this.an.alto = p.alto; this.an.vista = p.vista; this.an.panel = p.vertical ? p.panel : 0;
     const quien = this.c.ronda ? this.an.figuras.get(actor(this.c).id)!.sprite.x : u.x * TX;
-    cam.setZoom(1).centerOn(quien, 175);
+    cam.setZoom(escala).centerOn(quien, 175);
     void this.an.enfocar(quien, 1, 164, 1);
   }
   private ajustar(): void {
@@ -372,7 +375,7 @@ export class EscenaCombate extends Phaser.Scene {
   // ---------- ratón, dedo y teclado ----------
   private casillaDe(p: Phaser.Input.Pointer): Casilla | undefined {
     const v = this.hud.plano.vista;
-    if (p.x < v.x || p.y < v.y || p.x >= v.x + v.w || p.y >= v.y + v.h) return undefined;
+    if (p.x < v.x * escala || p.y < v.y * escala || p.x >= (v.x + v.w) * escala || p.y >= (v.y + v.h) * escala) return undefined;
     const q = this.cameras.main.getWorldPoint(p.x, p.y);
     const suelo = { x: Math.floor(q.x / TX), y: Math.floor((q.y - ORIGEN_Y) / TY) };
     const enSuelo = suelo.x >= 0 && suelo.x < this.c.ancho && suelo.y >= 0 && suelo.y < this.c.alto;
@@ -396,7 +399,7 @@ export class EscenaCombate extends Phaser.Scene {
     this.input.on("pointermove", (p: Phaser.Input.Pointer, sobre: unknown[]) => {
       const a = this.arrastre;
       // De pie no cabe todo el tablero: se arrastra con el dedo para mirar.
-      if (a && p.isDown && !a.ui && this.hud.plano.vertical && (a.movido || Math.abs(p.x - a.x) > 9)) { this.an.arrastrar(p.x - a.x); a.x = p.x; a.movido = true; return; }
+      if (a && p.isDown && !a.ui && this.hud.plano.vertical && (a.movido || Math.abs(p.x - a.x) > 9 * escala)) { this.an.arrastrar(p.x - a.x); a.x = p.x; a.movido = true; return; }
       if (this.modo.t === "espera" || this.modo.t === "mas" || this.ventanaAbierta || p.wasTouch || sobre.length) return;
       const q = this.casillaDe(p);
       if (q && !misma(q, this.cursor)) { this.cursor = q; this.pintarCursor(); }
@@ -453,8 +456,9 @@ export class EscenaCombate extends Phaser.Scene {
   }
   private abrirVentana(t: string, c: string, b: BotonVentana[]): void {
     this.ventanaAbierta = true;
-    const p = this.hud.plano;
-    ventana(this, this.capaHud, p.ancho, p.alto, t, c, b.map((x) => ({ ...x, al: () => { if (x.cierra !== false) this.time.delayedCall(30, () => { this.ventanaAbierta = false; }); x.al(); } })));
+    const abre = (): (() => void) => ventana(this, this.capaHud, this.hud.plano.ancho, this.hud.plano.alto, t, c, b.map((x) => ({ ...x, al: () => { if (x.cierra !== false) this.time.delayedCall(30, () => { this.ventanaAbierta = false; }); x.al(); } })));
+    let quita = abre();
+    this.rehacerVentana = () => { quita(); quita = abre(); };
   }
 
   private async terminar(): Promise<void> {

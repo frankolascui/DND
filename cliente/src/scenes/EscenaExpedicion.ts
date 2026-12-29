@@ -11,8 +11,9 @@ import { ESENCIAS } from "../combate/esencias";
 import { HABILIDADES } from "../combate/habilidades";
 import type { Clase, Mejora } from "../combate/tipos";
 import { guardar, leer } from "../combate/vista/ajustes";
-import { cargarArte, RETRATO } from "../combate/vista/arte";
+import { cabe, cargarArte, RETRATO, texto } from "../combate/vista/arte";
 import { planoDe } from "../combate/vista/Hud";
+import { ajustarPantalla, camaraFija } from "../combate/vista/pantalla";
 import { activarSonido, musica, paralaMusica, sonido } from "../combate/vista/sonido";
 import { EQUIPO, objeto, type Ranura } from "../expedicion/equipo";
 import { guardarFaro, guardarPartida, leerFaro, leerPartida } from "../expedicion/guardado";
@@ -59,12 +60,12 @@ export class EscenaExpedicion extends Phaser.Scene {
   async create(): Promise<void> {
     let cerrada = false;
     const plano = planoDe(innerWidth, innerHeight, false);
-    this.scale.setGameSize(plano.ancho, plano.alto);
+    ajustarPantalla(this, plano.ancho, plano.alto); camaraFija(this.cameras.main, plano.ancho, plano.alto);
     const alGirar = () => {
       const q = planoDe(innerWidth, innerHeight, false);
-      if (q.ancho === this.l?.W && q.alto === this.l?.H) return;
+      if (q.ancho === this.l?.W && q.alto === this.l?.H) { ajustarPantalla(this, q.ancho, q.alto); camaraFija(this.cameras.main, q.ancho, q.alto); return; }
       if (!this.l) { this.scene.restart(); return; }
-      this.scale.setGameSize(q.ancho, q.alto); this.l.W = q.ancho; this.l.H = q.alto; this.pintar();
+      ajustarPantalla(this, q.ancho, q.alto); camaraFija(this.cameras.main, q.ancho, q.alto); this.l.W = q.ancho; this.l.H = q.alto; this.pintar();
     };
     window.addEventListener("resize", alGirar);
     this.events.once("shutdown", () => { cerrada = true; paralaMusica(); window.removeEventListener("resize", alGirar); });
@@ -121,8 +122,7 @@ export class EscenaExpedicion extends Phaser.Scene {
   /** Título grande de zona que aparece y se va. */
   private cartel(t: string, sub: string, color = ORO): void {
     const { W, H } = this.l, y = H * 0.36, b = this.add.rectangle(W / 2, y + 22, W, 96, 0x04070f, 0.78).setDepth(80).setScale(1, 0);
-    const a = this.add.bitmapText(W / 2, y, "gotica", t).setOrigin(0.5).setTint(color).setDepth(81).setAlpha(0), c = this.add.bitmapText(W / 2, y + 42, "letra", sub).setOrigin(0.5).setTint(CREMA).setDepth(81).setAlpha(0);
-    a.setScale(a.width * 3 > W - 16 ? 2 : 3); c.setScale(c.width * 2 > W - 16 ? 1 : 2);
+    const a = cabe(texto(this, W / 2, y, t, color, "gotica").setOrigin(0.5), W - 24, 3).setDepth(81).setAlpha(0), c = cabe(texto(this, W / 2, y + 38, sub, CREMA).setOrigin(0.5), W - 24, 2).setDepth(81).setAlpha(0);
     sonido.aviso();
     this.tweens.add({ targets: b, scaleY: 1, duration: 220 }); this.tweens.add({ targets: [a, c], alpha: 1, delay: 160, duration: 500 });
     this.tweens.add({ targets: [a, b, c], alpha: 0, delay: 2100, duration: 500, onComplete: () => [a, b, c].forEach((o) => o.destroy()) });
@@ -261,7 +261,7 @@ export class EscenaExpedicion extends Phaser.Scene {
   private mapa(): void {
     const { l } = this, p = this.p!, { W, H, V } = l, z = P.regionDe(p), ir = P.caminos(p);
     this.cabecera(z.nombre, String(p.ecos), 35);
-    l.txt(12, 47, `Peligro ${p.peligro}   ·   Oportunidades ${p.vidas}   ·   Nivel ${p.heroes[0].nivel}${p.heroes[0].nivel < 10 ? ` (${p.px} de ${P.PX_NIVEL})` : ""}`, { color: 0xb8d4dc });
+    l.sombra(0, 46, W, 20, 0.5); l.txt(12, 47, `Peligro ${p.peligro}   ·   Oportunidades ${p.vidas}   ·   Nivel ${p.heroes[0].nivel}${p.heroes[0].nivel < 10 ? ` (${p.px} de ${P.PX_NIVEL})` : ""}`, { color: 0xb8d4dc });
     if (ir.length && !ir.includes(this.elegida)) this.elegida = ir[Math.floor(ir.length / 2)];
     // Dónde va cada parada: de pie, hacia abajo; tumbado, hacia la derecha.
     const pie = V ? 168 : 92, x0 = V ? 0 : 46, y0 = V ? 88 : 66, largo = V ? H - pie - y0 - 38 : W - 100, ancho = V ? W : H - pie - y0;

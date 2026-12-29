@@ -16,7 +16,9 @@ const config: Phaser.Types.Core.GameConfig = {
   parent: "juego",
   // Agranda el juego hasta llenar la ventana sin deformarlo.
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  pixelArt: true,             // no difumina los píxeles al escalar
+  antialias: false,           // no difumina los píxeles al agrandarlos (las letras y los marcos, sí: ver arte.ts)
+  antialiasGL: true,          // líneas y círculos sin dientes
+  roundPixels: false,
   backgroundColor: "#0c0910",
   physics: {
     default: "arcade",        // física sencilla: cajas que chocan

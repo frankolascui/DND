@@ -6,7 +6,8 @@
 import Phaser from "phaser";
 import { clave } from "../mapa";
 import { ORIGEN_Y, TX, TY, type Figura } from "./Figura";
-import { texto } from "./arte";
+import { cabe, texto, type Fuente } from "./arte";
+import { escala } from "./pantalla";
 import { sonido } from "./sonido";
 import { habilidad } from "../habilidades";
 import type { Casilla, Combate, Evento, GolpeAnunciado } from "../tipos";
@@ -64,11 +65,11 @@ export class Animador {
     this.camara = { x, zoom };
     const t = ms / this.velocidad;
     if (zoom === 1) cam.pan(x, this.vista.h > 300 ? 155 : 164, t, "Sine.easeInOut", true); else cam.pan(x, y, t, "Sine.easeInOut", true);
-    cam.zoomTo(zoom, t, "Sine.easeInOut", true);
+    cam.zoomTo(zoom * escala, t, "Sine.easeInOut", true);
     return this.vista.w >= MUNDO && zoom === 1 ? Promise.resolve() : this.espera(ms * 0.8);
   }
   /** El jugador arrastra el tablero con el dedo. */
-  arrastrar(dx: number): void { const cam = this.s.cameras.main; cam.scrollX -= dx; this.camara = { x: -999, zoom: 1 }; }
+  arrastrar(dx: number): void { const cam = this.s.cameras.main; cam.scrollX -= dx / escala; this.camara = { x: -999, zoom: 1 }; }
   private entre(a: Figura, b?: Figura): number { return b && Math.abs(b.sprite.x - a.sprite.x) < this.vista.w - 50 ? (a.sprite.x + b.sprite.x) / 2 : (b ?? a).sprite.x; }
 
   // ---------- utilidades ----------
@@ -112,7 +113,7 @@ export class Animador {
     this.s.time.delayedCall(vida + 50, () => p.destroy());
   }
   numero(x: number, y: number, t: string, color: number, grande = false): void {
-    const n = texto(this.s, x, y, t, color, "letra").setOrigin(0.5, 1).setScale(grande ? 3 : 2).setDepth(600);
+    const n = texto(this.s, x, y, t, color, "fuerte").setOrigin(0.5, 1).setScale(grande ? 2.9 : 2).setDepth(600);
     this.mundo.add(n);
     this.s.tweens.add({ targets: n, y: y - 18, duration: 260 / this.velocidad, ease: "Back.Out" });
     this.s.tweens.add({ targets: n, alpha: 0, y: y - 30, delay: 620 / this.velocidad, duration: 260 / this.velocidad, onComplete: () => n.destroy() });
@@ -269,11 +270,11 @@ export class Animador {
 
   /** El anillo se cierra: hay que tocar cuando coincide con el dorado. Devuelve la ayuda para la tirada (0, 2 o 5). */
   async anillo(id: string): Promise<number> {
-    const f = this.f(id), s = this.s, P = this.panel, cx = this.ancho / 2, cy = P ? P + Math.min(170, (this.alto - P) / 2 + 8) : this.vista.y + this.vista.h * 0.5, META = 30;
+    const f = this.f(id), s = this.s, P = this.panel, cx = this.ancho / 2, cy = P ? P + (this.alto - P) / 2 + 12 : this.vista.y + this.vista.h * 0.5, META = 30;
     this.quitarDados(); f.pose("alzar");
     const cosas: Phaser.GameObjects.GameObject[] = [], pon = <T extends Phaser.GameObjects.GameObject>(o: T): T => { this.encima.add(o); cosas.push(o); return o; };
     if (P) pon(s.add.rectangle(5, P + 5, this.ancho - 10, this.alto - P - 10, 0x15101e).setOrigin(0).setDepth(860)); else pon(s.add.rectangle(this.vista.x, this.vista.y, this.vista.w, this.vista.h, 0x05030a, 0.6).setOrigin(0).setDepth(860));
-    pon(this.titular(P ? P + 34 : cy - 104, "¡Toca al cerrarse!", 0xffffff, 2, "letra").setDepth(866));
+    pon(this.titular(P ? Math.max(P + 30, cy - 136) : cy - 104, "¡Toca al cerrarse!", 0xffffff, 2, "fuerte").setDepth(866));
     pon(s.add.image(cx, cy, "iconos", 63).setScale(2).setDepth(862));
     const g = pon(s.add.graphics().setDepth(864)), zona = pon(s.add.zone(0, 0, this.ancho, this.alto).setOrigin(0).setDepth(900).setInteractive());
     let r = 108;
@@ -284,7 +285,7 @@ export class Animador {
       zona.on("pointerdown", () => fin(true)); this.alTocar = () => fin(true);
     });
     pinta(total === 5 ? 0xffffff : total ? 0xa8f098 : 0xff8a7a);
-    pon(this.titular(cy + 62, total === 5 ? "¡Perfecto! +5" : total ? "¡Bien! +2" : "Sin ayuda", total === 5 ? 0xffd76a : total ? 0xaef0a0 : 0xffa090, 2, "letra").setDepth(866));
+    pon(this.titular(cy + 62, total === 5 ? "¡Perfecto! +5" : total ? "¡Bien! +2" : "Sin ayuda", total === 5 ? 0xffd76a : total ? 0xaef0a0 : 0xffa090, 2, "fuerte").setDepth(866));
     if (total === 5) { sonido.critico(); s.cameras.main.flash(120, 255, 250, 220); } else if (total) sonido.impetu(); else sonido.fallo();
     await this.espera(420); cosas.forEach((o) => o.destroy());
     return total;
@@ -520,11 +521,9 @@ export class Animador {
   // ---------- dados ----------
   private yaTiro = false;                // en cada acción solo se lanza a mano el primer dado
   /** Texto grande centrado que encoge si no cabe. */
-  private titular(y: number, t: string, color: number, escala: number, fuente = "gotica"): Phaser.GameObjects.BitmapText {
+  private titular(y: number, t: string, color: number, escala: number, fuente: Fuente = "gotica"): Phaser.GameObjects.BitmapText {
     const x = texto(this.s, this.ancho / 2, y, t, color, fuente).setOrigin(0.5).setDepth(852);
-    let k = escala;
-    while (k > 1 && x.width * k > this.ancho - 12) k--;
-    return x.setScale(k);
+    return cabe(x, this.ancho - 20, escala);
   }
   private quitarDados(): void { this.dadosVivos.forEach((d) => d.destroy()); this.dadosVivos = []; }
 
@@ -538,7 +537,7 @@ export class Animador {
     // Los dados grandes van en la pantalla; los pequeños, encima de quien tira.
     const cx = grande ? W / 2 : Phaser.Math.Clamp(f.sprite.x, cam.worldView.x + 50, cam.worldView.right - 50);
     const P = grande ? this.panel : 0, e2 = P && this.alto - P > 284 ? 1.5 : 1, extra = e2 > 1 ? 12 : 0;   // de pie, el dado gira en el panel, sin tapar la pelea
-    const cy = P ? P + (e2 > 1 ? 160 : 156) : grande ? this.vista.y + this.vista.h * 0.52 : Phaser.Math.Clamp(f.cima.y - 20, cam.worldView.y + 24, 260);
+    const cy = P ? P + Math.max(e2 > 1 ? 160 : 156, (this.alto - P) / 2 + 14) : grande ? this.vista.y + this.vista.h * 0.52 : Phaser.Math.Clamp(f.cima.y - 20, cam.worldView.y + 24, 260);
     const cosas: Phaser.GameObjects.GameObject[] = [];
     const pon = <T extends Phaser.GameObjects.GameObject>(o: T): T => { capa.add(o); cosas.push(o); return o; };
     if (grande) {
@@ -550,7 +549,7 @@ export class Animador {
     const dados = e.dados.map((_, i) => pon(this.s.add.image(cx + (i - (n - 1) / 2) * paso * e2, cy, hoja, base).setScale(e2).setDepth(851)));
     this.dadosVivos = cosas;
     if (mano) {
-      const t = pon(this.titular(cy + 62 + extra, "¡Toca para tirar!", 0xffffff, 2, "letra"));
+      const t = pon(this.titular(cy + 62 + extra, "¡Toca para tirar!", 0xffffff, 2, "fuerte"));
       const late = this.s.tweens.add({ targets: dados, scale: e2 * 1.12, duration: 260, yoyo: true, repeat: -1 });
       // Si no lo toca en unos segundos, se lanza solo: el juego nunca se queda parado.
       await new Promise<void>((si) => { const id = setTimeout(si, 3500); this.alTocar = () => { clearTimeout(id); si(); }; });
@@ -566,13 +565,13 @@ export class Animador {
       d.y = cy;
       const v = e.dados[i], oro = v === 20 && v === e.usado;
       d.setFrame((oro ? 16 : base) + 7);
-      const t = pon(texto(this.s, d.x, cy + (grande ? 2 : 1), String(v), v === 1 ? 0xff9a8a : 0xfff7e0).setOrigin(0.5).setScale(grande ? 2 * e2 : 1).setDepth(853));
+      const t = pon(texto(this.s, d.x, cy + (grande ? 2 : 1), String(v), v === 1 ? 0xff9a8a : 0xfff7e0, "fuerte").setOrigin(0.5).setScale(grande ? 1.8 * e2 : 1.05).setDepth(853));
       if (v !== e.usado || (n > 1 && i > 0 && e.dados[0] === e.dados[1])) { d.setAlpha(0.35); t.setAlpha(0.35); }
       if (grande && v === e.usado) for (const o of [d, t]) this.s.tweens.add({ targets: o, scale: { from: o.scale * 1.5, to: o.scale }, duration: 160 });
     });
     if (grande) {
       const bien = e.nombre === "Parada" ? (e.exito ? "¡Parado!" : "No llega...") : e.exito ? (e.critico ? "¡CRÍTICO!" : e.que === "ataque" ? "¡Acierto!" : "¡Bien!") : "Fallo...";
-      const r = pon(this.titular(cy + (e.exito ? 60 : 56) + extra, bien, e.critico ? 0xffd76a : e.exito ? 0xaef0a0 : 0xffa090, e.exito ? 3 : 2, "letra"));
+      const r = pon(this.titular(cy + (e.exito ? 60 : 56) + extra, bien, e.critico ? 0xffd76a : e.exito ? 0xaef0a0 : 0xffa090, e.exito ? 3 : 2, "fuerte"));
       this.s.tweens.add({ targets: r, scale: { from: r.scale * 1.4, to: r.scale }, duration: 140 });
       if (!e.exito && mano && this.alFallar) { // falló: ¿gastamos inspiración para repetir?
         this.repetir = await this.alFallar(cy + 73 + extra);
@@ -580,7 +579,7 @@ export class Animador {
       } else pon(this.titular(cy + 88 + extra, `${e.usado} ${e.mod >= 0 ? "+" : "-"} ${Math.abs(e.mod)} = ${e.total}   (hacía falta ${e.contra})`, 0xd8cfe0, 1, "letra"));
       if (e.exito) sonido.impetu(); else sonido.fallo();
     } else if (e.que !== "ataque") {
-      pon(texto(this.s, cx, cy + 25, PALABRA[e.que === "muerte" ? "salvación" : e.que][e.exito ? 0 : 1], e.exito ? 0xaef0a0 : 0xffa090).setOrigin(0.5).setDepth(703));
+      pon(texto(this.s, cx, cy + 25, PALABRA[e.que === "muerte" ? "salvación" : e.que][e.exito ? 0 : 1], e.exito ? 0xaef0a0 : 0xffa090, "fuerte").setOrigin(0.5).setDepth(703));
     }
     await this.espera(mano ? 620 : grande ? 800 : 240);
     if (grande) this.quitarDados();

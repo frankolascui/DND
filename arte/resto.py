@@ -5,7 +5,6 @@ from motor import *
 import sala as S
 from sprites import SAL, cuadro, hoja
 import heroes as H
-from fuentes import crear
 RG=random.Random(4)
 def guarda(n,a): Image.fromarray(a).save(f'{SAL}/{n}.png'); print(n,a.shape[1],a.shape[0])
 def png(n,cs): hoja(n,cs)
@@ -116,20 +115,10 @@ def dados():
             fr+=[dado(r,col,(i*.9+.5,i*1.25+.7,i*.6)) for i in range(7)]+[dado(r,col,(0,0,0))]
         png(n,fr)
 # ---------- interfaz ----------
-def panel(w,h,oro='#b98a3c',fondo='#241d33',gemas=True):
-    b=Buf(w,h); b.part(np.ones((h,w),bool),oro,3,ol=.35,sp=.5); m=np.zeros((h,w),bool); m[4:h-4,4:w-4]=1; b.part(m,fondo,40,0,6,ol=.4,tex=.03)
-    q=m.copy(); q[6:h-6,6:w-6]=0; q[:5]=q[h-5:]=0; q[:,:5]=q[:,w-5:]=0; b.al[q]=(74,58,58); b.n[m]=(0,0,1); b.al[5:h-5,5:w-5][:]=np.where(q[5:h-5,5:w-5,None],(74,58,58),hx(fondo))
-    if gemas:
-        for cx,cy in((5,5),(w-6,5),(5,h-6),(w-6,h-6)): b.part(b.poly([(cx-5,cy),(cx,cy-5),(cx+5,cy),(cx,cy+5)]),'#e6bd5c',3,sp=1,ol=.4); b.part(b.ell(cx,cy,1.6,1.6),'#d8443c',1,ol=1,sp=1)
-    b.a[:]=True; return b
 def interfaz():
     P=dict(amb=(.5,.5,.55),key=((-.5,-.8,.7),(.65,.62,.55)))
     def r(b): return cuadro(b,P,[])
-    def liso(a,g):   # el centro, de un solo color: así se estira sin manchas
-        h,w=a.shape[:2]; c=a[h//2,w//2].copy(); m=np.zeros((h,w),bool); m[6:h-6,6:w-6]=1
-        if g: m[:13,:13]=m[:13,w-13:]=m[h-13:,:13]=m[h-13:,w-13:]=0
-        a[m]=c; return a
-    png('panel',[liso(r(panel(48,48)),1)]); png('boton',[liso(r(panel(32,24,o,f,False)),0) for o,f in(('#8d6a34','#2e2540'),('#e6bd5c','#4a3560'),('#55505f','#1f1b28'),('#ffe08a','#7c2434'))])
+    # el panel y los botones los dibuja marcos.py; las letras, letras.py
     # retratos
     H.LIENZO=None; H.POSE={}; import jefe as J; import bestias as B; import misticas as MI, jefes2 as J2; fr=[]
     for f,cx,cy,c in((H.guerrera,47,20,'#7c3040'),(H.picaro,47,22,'#2f5a44'),(H.mago,43,30,'#35508f'),(H.clerigo,43,22,'#8a6f3c'),(J.cascote,42,24,'#4a3a4e'),(J.ascua,30,36,'#5a2a22'),(J.coloso,114,56,'#5a2a22'),(B.ahogado,49,25,'#22404a'),(B.medusa,30,20,'#2c2456'),(B.cangrejo,48,38,'#4a2230'),(B.farolero,48,28,'#1c2c4c'),(B.rompequillas,135,136,'#4a2230'),(B.leviatan,128,120,'#14243c'),(MI.limo,48,40,'#1c4a5c'),(MI.trasgo,46,26,'#3a4a24'),(MI.huargo,90,22,'#2c3040'),(MI.ronin,46,27,'#4a2a30'),(MI.kitsune,76,36,'#3a2a5c'),(MI.oni,62,24,'#4a1c1c'),(MI.esqueleto,46,18,'#3a2430'),(MI.gargola,66,24,'#2a3048'),(MI.acolito,46,26,'#4a1c30'),(J2.reyLimo,130,118,'#14483c'),(J2.shogun,135,58,'#4a1c20'),(J2.dragon,86,66,'#2c2030')):
@@ -242,7 +231,7 @@ def interfaz():
     guarda('estados',a)
 FU=('#ffb35a',)
 if __name__=='__main__':
-    q=sys.argv[1:] or ['sala','objetos','efectos','dados','interfaz','fuentes']
+    q=sys.argv[1:] or ['sala','objetos','efectos','dados','interfaz']
     if 'sala' in q: guarda('sala',S.fondo())
     if 'objetos' in q: png('brasero',[cuadro(brasero(t),CAL,[]) for t in range(4)]+[cuadro(brasero(0,True),CAL,[])]); png('columna',[cuadro(columna(k),CAL,[]) for k in(0,1)]); png('lava',[cuadro(lava(t),CAL,[]) for t in range(3)]); png('losa',[cuadro(losa(),CAL,[])])
     if 'efectos' in q:
@@ -251,5 +240,3 @@ if __name__=='__main__':
         png('rayoLuz',[rayo_luz(i) for i in range(5)]); png('martillo',[martillo()]); png('circulo',[circulo(i) for i in range(4)]); png('luz',[luz()]); png('onda',[onda(i) for i in range(4)]); guarda('particulas',particulas())
     if 'dados' in q: dados()
     if 'interfaz' in q: interfaz()
-    if 'fuentes' in q:
-        for a,n in(('Jersey10','letra'),('Jacquard12','gotica'),('Tiny5','mini')): crear(f'ttf/{a}.ttf',n,SAL)

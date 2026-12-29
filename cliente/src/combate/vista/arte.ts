@@ -19,9 +19,13 @@ const CUADROS: Record<string, [number, number]> = {
   reyLimo: [290, 232], reyLimo2: [290, 232], shogun: [290, 232], shogun2: [290, 232], dragon: [290, 232], dragon2: [290, 232],
   brasero: [56, 64], columna: [64, 132], lava: [32, 24], tajo: [112, 112], estrella: [96, 96], explosion: [112, 112],
   p_fuego: [44, 24], p_hielo: [44, 24], p_dardo: [44, 24], p_saeta: [44, 24], rayoLuz: [56, 150], circulo: [112, 72], onda: [160, 84],
-  particulas: [9, 9], dado: [44, 44], dadoGrande: [76, 76], boton: [32, 24], retratos: [26, 26], iconos: [20, 20], gema: [15, 17], estados: [9, 9],
+  particulas: [9, 9], dado: [44, 44], dadoGrande: [76, 76], boton: [192, 128], retratos: [26, 26], iconos: [20, 20], gema: [15, 17], estados: [9, 9],
 };
-export const FUENTES = ["letra", "gotica", "mini"];
+/** Las letras y su tamaño normal: texto corrido, texto fuerte (nombres y botones) y títulos. */
+const FUENTES: Record<string, number> = { letra: 13, fuerte: 13, gotica: 14 };
+export type Fuente = "letra" | "fuerte" | "gotica";
+/** Tamaños de letra: 1 normal, 2 destacado, 3 título, 4 y 5 enormes. */
+export const talla = (k: number): number => [1, 1, 1.5, 2.1, 2.9, 4.4][k] ?? k;
 
 function imagen(url: string): Promise<HTMLImageElement> {
   return new Promise((si, no) => {
@@ -41,7 +45,9 @@ export async function cargarArte(s: Phaser.Scene): Promise<void> {
     if (c) s.textures.addSpriteSheet(clave, img, { frameWidth: c[0], frameHeight: c[1] });
     else s.textures.addImage(clave, img);
   }));
-  for (const f of FUENTES) {
+  // Las letras y los marcos se dibujan en grande y se encogen con suavidad.
+  for (const k of [...Object.keys(FUENTES), "panel", "boton"]) s.textures.get(k).setFilter(Phaser.Textures.FilterMode.LINEAR);
+  for (const f of Object.keys(FUENTES)) {
     const xml = new DOMParser().parseFromString(XML[`../../arte/${f}.xml`], "text/xml");
     const marco = s.textures.getFrame(f);
     // Los tipos de Phaser no incluyen esta función, aunque es pública.
@@ -65,9 +71,20 @@ export async function cargarArte(s: Phaser.Scene): Promise<void> {
   for (const p of ["fuego", "hielo", "dardo", "saeta"]) anim(`p_${p}`, `p_${p}`, [0, 1, 2], 16, -1);
 }
 
-/** Texto nítido con una de nuestras fuentes pixeladas. */
-export function texto(s: Phaser.Scene, x: number, y: number, t: string, color = 0xf7efd8, fuente = "letra"): Phaser.GameObjects.BitmapText {
-  return s.add.bitmapText(x, y, fuente, t).setTint(color);
+/** Texto con una de nuestras fuentes. El tamaño se cambia con setScale(talla(n)). */
+export function texto(s: Phaser.Scene, x: number, y: number, t: string, color = 0xf7efd8, fuente: Fuente = "letra"): Phaser.GameObjects.BitmapText {
+  return s.add.bitmapText(x, y, fuente, t, FUENTES[fuente]).setTint(color);
+}
+/** Pone el texto a su talla, o a la mayor que quepa en ese ancho. */
+export function cabe(t: Phaser.GameObjects.BitmapText, ancho: number, k = 1): Phaser.GameObjects.BitmapText {
+  t.setScale(talla(k));
+  return t.width > ancho ? t.setScale(talla(k) * ancho / t.width) : t;
+}
+const PUNTOS = 4;                        // los marcos están dibujados a 4 veces su tamaño (ver arte/marcos.py)
+/** Un marco que se estira sin deformar las esquinas: "panel" o "boton". */
+export function marco(s: Phaser.Scene, x: number, y: number, w: number, h: number, hoja: "panel" | "boton" = "panel", cuadro = 0): Phaser.GameObjects.NineSlice {
+  const e = (hoja === "panel" ? 12 : 8) * PUNTOS;
+  return s.add.nineslice(x, y, hoja, cuadro, w * PUNTOS, h * PUNTOS, e, e, e, e).setOrigin(0).setScale(1 / PUNTOS);
 }
 
 export const RETRATO: Record<string, number> = { guerrera: 0, picaro: 1, mago: 2, clerigo: 3, cascote: 4, ascua: 5, coloso: 6, ahogado: 7, medusa: 8, cangrejo: 9, farolero: 10, reyCangrejo: 11, leviatan: 12,

@@ -4,7 +4,7 @@
 // menos eficiente, pero nunca queda nada desincronizado.
 // ============================================================
 import Phaser from "phaser";
-import { texto } from "../combate/vista/arte";
+import { cabe, marco, talla, texto, type Fuente } from "../combate/vista/arte";
 import { Boton, type OpcionesBoton } from "../combate/vista/Hud";
 import type { Rareza } from "./talentos";
 
@@ -28,21 +28,23 @@ export class Lienzo {
   pon<T extends Phaser.GameObjects.GameObject & { setDepth(n: number): unknown }>(o: T, prof = 20): T { o.setDepth(prof); this.capa.add(o); this.cosas.push(o); return o; }
 
   /** Texto que elige el tamaño más grande que quepa en su hueco. */
-  txt(x: number, y: number, t: string, op: { color?: number; k?: number; ancho?: number; alto?: number; centro?: boolean; fuente?: string; prof?: number } = {}): Phaser.GameObjects.BitmapText {
-    const o = this.pon(texto(this.s, x, y, t, op.color ?? CREMA, op.fuente), op.prof ?? 30);
+  txt(x: number, y: number, t: string, op: { color?: number; k?: number; ancho?: number; alto?: number; centro?: boolean; fuente?: Fuente; prof?: number } = {}): Phaser.GameObjects.BitmapText {
+    const k = op.k ?? 1, titulo = op.fuente === "gotica", o = this.pon(texto(this.s, x, y, t, op.color ?? CREMA, op.fuente ?? (k > 1 && !op.alto ? "fuerte" : "letra")), op.prof ?? 30);
     if (op.centro) o.setOrigin(0.5, 0).setCenterAlign();
-    const unaLinea = !op.alto;
-    for (let k = op.k ?? 1; k >= 1; k--) {
-      o.setScale(k).setLineSpacing(k > 1 ? -2 : -1);
-      if (op.ancho && !unaLinea) o.setMaxWidth(op.ancho);
-      // La letra lleva aire por arriba: al ampliarla hay que subirla para que cuadre con lo de debajo.
-      if (o.font === "letra") o.y = y - (unaLinea ? [0, 0, 6, 10, 13][k] : (k - 1) * 4);
-      if ((!op.ancho || o.width <= op.ancho + 1) && (!op.alto || o.height <= op.alto)) break;
+    if (!op.alto) { // una línea: a su talla o a la que quepa, con las letras centradas siempre a la misma altura
+      cabe(o, op.ancho ?? 9999, k);
+      o.y = y + (titulo ? 10.5 * k : [0, 9, 14, 20, 27][k]) - o.height / 2 / (t.split("\n").length);
+      return o;
     }
+    for (let z = talla(k); ; z -= 0.08) { // un párrafo: se encoge hasta que cabe
+      o.setScale(z).setMaxWidth(op.ancho ?? 0);
+      if (o.height <= op.alto || z < 0.9) break;
+    }
+    o.y = y + 1;
     return o;
   }
   caja(x: number, y: number, w: number, h: number, prof = 15): Phaser.GameObjects.NineSlice {
-    return this.pon(this.s.add.nineslice(Math.round(x), Math.round(y), "panel", 0, Math.round(w), Math.round(h), 14, 14, 14, 14).setOrigin(0), prof);
+    return this.pon(marco(this.s, Math.round(x), Math.round(y), Math.round(w), Math.round(h)), prof);
   }
   sombra(x: number, y: number, w: number, h: number, alfa = 0.6, color = 0x05080f, prof = 12): void { this.pon(this.s.add.rectangle(x, y, w, h, color, alfa).setOrigin(0), prof); }
   img(x: number, y: number, hoja: string, cuadro = 0, k = 1, prof = 25): Phaser.GameObjects.Image { return this.pon(this.s.add.image(x, y, hoja, cuadro).setScale(k), prof); }
@@ -76,12 +78,12 @@ export class Lienzo {
     const ic = s.add.image(ix, iy, "iconos", c.icono).setScale(ke);
     cont.add([g, luz, ic]);
     const tx = ancha ? X + hw + 4 : X + 9, tw = ancha ? w - hw - 14 : w - 18, ty = ancha ? Y + 6 : Y + alto + 1;
-    const pie = c.pie ? texto(s, ancha ? tx : 0, Y + h - 21, c.pie, color).setOrigin(ancha ? 0 : 0.5, 0) : undefined;
-    const no = texto(s, ancha ? tx : 0, ty, c.nombre, c.rareza === 4 ? ORO : CREMA).setOrigin(ancha ? 0 : 0.5, 0).setScale(2);
-    if (no.width > tw) no.setScale(1);
-    const d = texto(s, ancha ? tx : 0, ty + no.height + (no.scale > 1 ? -2 : 2), c.texto, 0xd4cbe0).setOrigin(ancha ? 0 : 0.5, 0), hueco = Y + h - (c.pie ? 23 : 8) - d.y;
+    const pie = c.pie ? texto(s, ancha ? tx : 0, Y + h - 22, c.pie, color, "fuerte").setOrigin(ancha ? 0 : 0.5, 0) : undefined;
+    const no = texto(s, ancha ? tx : 0, ty, c.nombre, c.rareza === 4 ? ORO : CREMA, "fuerte").setOrigin(ancha ? 0 : 0.5, 0); cabe(no, tw, 2);
+    const d = texto(s, ancha ? tx : 0, ty + no.height + 1, c.texto, 0xd4cbe0).setOrigin(ancha ? 0 : 0.5, 0), hueco = Y + h - (c.pie ? 23 : 8) - d.y;
     if (!ancha) d.setCenterAlign();
-    for (const k of [2, 1]) { d.setScale(k).setMaxWidth(tw).setLineSpacing(k > 1 ? -4 : -2); if (d.height <= hueco) break; }
+    for (let z = 1.35; ; z -= 0.07) { d.setScale(z).setMaxWidth(tw); if (d.height <= hueco || z < 0.9) break; }
+    if (ancha && hueco > d.height) { const baja = (hueco - d.height) * 0.42; no.y += baja; d.y += baja; } // el texto, a media altura
     cont.add([no, d, ...(pie ? [pie] : [])]);
     if (c.consejo) cont.add(s.add.image(X + w - 14, Y + 14, "iconos", 1));
     if (c.rareza >= 3) s.tweens.add({ targets: luz, scale: luz.scale * 1.35, duration: 900, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
