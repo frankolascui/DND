@@ -335,7 +335,8 @@ Todo el combate cabe en un objeto de datos (`Combate`). El motor recibe una **ac
 | `poderes.ts` | La lista de todo lo que se puede hacer. Un poder es un objeto |
 | `motor.ts` | Los turnos. Sus puertas de entrada son `empezar`, `actor` y `aplicar` |
 | `ia.ts` | Cómo deciden los enemigos (y los héroes con AUTO) |
-| `cartas.ts` | Las 4 cartas que ves: mira todo lo que puedes hacer, le pone nota y te enseña lo mejor |
+| `cartas.ts` | Las cartas que ves (4, o hasta 6 con habilidades nuevas): mira todo lo que puedes hacer, le pone nota y te enseña lo mejor |
+| `habilidades.ts` | Las 19 habilidades que se aprenden subiendo atributos |
 | `encuentros.ts` | Fichas, combates y dificultad: vida, armadura, quién sale y dónde |
 | `vista/` | Lo que se ve: `Animador`, `Figura`, `Hud`, sonidos e imágenes |
 
@@ -370,7 +371,7 @@ Dos ideas vienen de otros juegos, traducidas a reglas de D&D:
 
 ### Las imágenes
 
-Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `pillow`, `scipy` y `fonttools`): `python3 sprites.py` hace los personajes y `python3 resto.py` lo demás. El resultado está en `src/arte/`, así que no necesitas Python para jugar.
+Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `pillow`, `scipy` y `fonttools`): `python3 sprites.py` hace los héroes y el Coloso, `python3 bestias.py` las criaturas del mar, `python3 mares.py` los escenarios y `python3 resto.py interfaz` los iconos y paneles. El resultado está en `src/arte/`, así que no necesitas Python para jugar.
 
 ### Ejercicios del combate
 
@@ -382,7 +383,47 @@ Las dibujan los programas en Python de la carpeta `/arte` (necesitan `numpy`, `p
 
 6. (Fácil) En `cartas.ts`, cambia el texto de una carta y mira cómo queda en el móvil.
 
-## 9. Ejercicios para ti (de fácil a difícil)
+## 9. La expedición
+
+Una partida entera: eliges ruta en un mapa, peleas, subes de nivel, consigues botín y, si caes, vuelves al Faro con perlas para mejorar la siguiente.
+
+```text
+ Faro (dura para siempre)  ──►  Partida (se borra al acabar)  ──►  Combate
+ perlas, mejoras, códice        mapa, héroes, ecos, bolsa          montarCombate(...)
+        ▲                               │      ▲                       │
+        └────────── perlas ─────────────┘      └──── ganar / perder ───┘
+```
+
+### Los archivos (`src/expedicion/`)
+
+| Archivo | Qué hace |
+| --- | --- |
+| `heroe.ts` | Un héroe entre combates: atributos, talentos, equipo. `unidadDe` lo convierte en ficha de combate |
+| `talentos.ts` | Unos 50 talentos. Algunos piden atributo, otros son pactos y otros fusiones de dos |
+| `equipo.ts` | Armas, armaduras y amuletos |
+| `travesia.ts` | Crea el mapa de caminos de cada zona |
+| `sucesos.ts` | Encuentros con texto y tirada de dado |
+| `partida.ts` | Todas las reglas: avanzar, subir, comprar, ganar, perder |
+| `guardado.ts` | Guarda en `localStorage` después de cada cambio |
+| `Lienzo.ts` | Botones, cartas y textos para pintar las pantallas |
+
+`scenes/EscenaExpedicion.ts` pinta las pantallas y llama a `partida.ts`. No decide nada por su cuenta.
+
+### Conceptos nuevos
+
+- **Rasgos que se suman.** Un talento o un objeto no lleva código: lleva números (`{ dano: 2, robo: 5 }`). `rasgosDe` los suma todos y el motor solo mira el total. Por eso añadir un objeto es añadir una línea.
+- **Requisitos por atributo, no por clase.** Un mago con Fuerza 15 aprende Seísmo. Ahí está la libertad de hacerte el personaje que quieras.
+- **Cola de pendientes.** Al ganar puedes tener que repartir puntos, elegir carta y coger un objeto. Se apuntan en `p.pendientes` y la escena los enseña de uno en uno. Si cierras el juego a mitad, al volver sigues donde estabas.
+- **Medir en vez de suponer.** `npx vite-node pruebas/travesias.ts 20 facil consejo` juega 20 expediciones y dice cuántas gana y dónde cae. `npx vite-node pruebas/estres.ts 1 azar` busca fallos con habilidades al azar.
+
+### Ejercicios de la expedición
+
+1. (Fácil) Añade un amuleto en `equipo.ts` copiando otro. Búscalo en el Códice.
+2. (Fácil) Escribe un suceso nuevo en `sucesos.ts` con dos opciones, una con tirada.
+3. (Media) Cambia `RETO.facil` en `partida.ts` y mide con `travesias.ts` cuánto cambia.
+4. (Difícil) Crea una fusión nueva en `talentos.ts` y un test que compruebe que solo sale si tienes las dos cartas.
+
+## 10. Ejercicios para ti (de fácil a difícil)
 
 1. Crea un guerrero y un pícaro y compara qué bono tiene cada uno en "Abrir la cerradura". ¿Por qué es distinto?
 2. Añade un cuarto cofre en `COFRES` con CD 20 y 100 de oro.

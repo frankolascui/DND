@@ -4,6 +4,7 @@
 // ============================================================
 import Phaser from "phaser";
 import { EscenaMenu } from "./scenes/EscenaMenu";
+import { EscenaExpedicion } from "./scenes/EscenaExpedicion";
 import { EscenaCombate } from "./scenes/EscenaCombate";
 import { EscenaCreacion } from "./scenes/EscenaCreacion";
 import { EscenaJuego } from "./scenes/EscenaJuego";
@@ -22,7 +23,7 @@ const config: Phaser.Types.Core.GameConfig = {
     arcade: { debug: false },
   },
   // La primera de la lista es la que arranca.
-  scene: [EscenaMenu, EscenaCombate, EscenaCreacion, EscenaJuego],
+  scene: [EscenaMenu, EscenaExpedicion, EscenaCombate, EscenaCreacion, EscenaJuego],
 };
 
 const juego = new Phaser.Game(config);

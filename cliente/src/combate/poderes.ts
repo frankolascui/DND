@@ -7,8 +7,9 @@
 import { dado, dados } from "./azar";
 import { cabe, circulo, cobertura, cono, dentro, distancia, linea, misma, ocupa, objetoEn, separacion, unidadEn } from "./mapa";
 import {
-  atacar, buscar, curar, danar, enPie, ganarImpetu, poner, quitar, romperConcentracion, salvar, tiene, vivos,
+  atacar, buscar, curar, danar, enPie, ganarImpetu, poner, quitar, rasgo, romperConcentracion, salvar, tiene, vivos,
 } from "./reglas";
+import { habilidad } from "./habilidades";
 import type { Ataque, Casilla, Combate, Evento, GolpeAnunciado, ObjetoEscenario, Unidad } from "./tipos";
 
 export type Grupo = "atacar" | "poderes" | "objeto" | "hablar" | "otras";
@@ -34,6 +35,7 @@ export interface Poder {
   ataque?: (u: Unidad) => Ataque;        // si tira para atacar (para enseñar el %)
   puede?: (c: Combate, u: Unidad) => boolean;
   hacer: (x: Uso) => void;
+  valor?: (c: Combate, u: Unidad, o: Unidad) => number; // cuánto rinde, para aconsejar
 }
 
 const golpe = (id: string, nombre: string, texto: string, indice: number, coste: Poder["coste"] = "accion",
@@ -42,17 +44,23 @@ const golpe = (id: string, nombre: string, texto: string, indice: number, coste:
   ataque: (u) => u.ataques[indice],
   hacer: ({ c, ev, u, objetivo, heroico, ventaja }) => {
     ev.push({ t: "gesto", id: u.id, poder: id, objetivo: objetivo!.id });
-    atacar(c, ev, u, objetivo!, u.ataques[indice], { heroico, ventaja });
+    // A partir del nivel 5, quien pega con armas ataca dos veces.
+    for (let i = 0; i < (coste === "accion" ? u.golpes : 1) && (i === 0 || enPie(objetivo!)) && enPie(u); i++) {
+      if (i) ev.push({ t: "gesto", id: u.id, poder: id, objetivo: objetivo!.id });
+      atacar(c, ev, u, objetivo!, u.ataques[indice], { heroico, ventaja });
+    }
     u.turno.haAtacado = true;
   },
 });
 
-const hechizoAtaque = (nombre: string, u: Unidad, dano: Ataque["dano"], tipo: Ataque["tipo"], alcance: number): Ataque =>
-  ({ nombre, bono: u.competencia + Math.max(u.mods.int, u.mods.sab), dano, tipo, alcance, distancia: true });
-export const cdHechizos = (u: Unidad): number => 8 + u.competencia + Math.max(u.mods.int, u.mods.sab);
+export const hechizoAtaque = (nombre: string, u: Unidad, dano: Ataque["dano"], tipo: Ataque["tipo"], alcance: number): Ataque =>
+  ({ nombre, bono: u.competencia + Math.max(u.mods.int, u.mods.sab, u.mods.car), dano, tipo, alcance, distancia: true, conjuro: true });
+/** Los trucos ganan un dado al nivel 5 y otro al 9. */
+const truco = (u: Unidad): number => (u.nivel >= 9 ? 3 : u.nivel >= 5 ? 2 : 1);
+export const cdHechizos = (u: Unidad): number => 8 + u.competencia + Math.max(u.mods.int, u.mods.sab, u.mods.car);
 
 /** Mueve a alguien en línea recta hasta que algo lo frene. Devuelve contra qué chocó. */
-function empujar(c: Combate, ev: Evento[], desde: Unidad, o: Unidad, n: number): ObjetoEscenario | undefined {
+export function empujar(c: Combate, ev: Evento[], desde: Unidad, o: Unidad, n: number): ObjetoEscenario | undefined {
   const dx = Math.sign(o.x - desde.x), dy = Math.sign(o.y - desde.y);
   const ruta: Casilla[] = [];
   let choque: ObjetoEscenario | undefined;
@@ -118,6 +126,44 @@ function lluvia(c: Combate, u: Unidad): GolpeAnunciado {
   return { de: u.id, nombre: "Lluvia de brasas", casillas, cd: 14, dano: [4, 6, 0], tipo: "fuego", derriba: false };
 }
 
+/** Rey Cangrejo, fase 1: un barrido de pinza muy ancho por delante. */
+function pinza(c: Combate, u: Unidad): GolpeAnunciado {
+  const izq = vivos(c, "heroes").filter((h) => h.x < u.x + 1).length * 2 >= vivos(c, "heroes").length;
+  const casillas: Casilla[] = [];
+  for (let i = 0; i < 4; i++) for (let y = 0; y < c.alto; y++) { const p = { x: izq ? u.x - 1 - i : u.x + u.tam + i, y }; if (dentro(c, p)) casillas.push(p); }
+  return { de: u.id, nombre: "Barrido", casillas, cd: 13, dano: [4, 6, 0], tipo: "contundente", derriba: true };
+}
+/** Rey Cangrejo, fase 2: cae sobre el grupo más apretado. */
+function aplastar(c: Combate, u: Unidad): GolpeAnunciado {
+  const hs = vivos(c, "heroes"), centro = [...hs].sort((a, b) => hs.filter((h) => separacion(h, b) <= 2).length - hs.filter((h) => separacion(h, a) <= 2).length)[0] ?? u;
+  return { de: u.id, nombre: "Aplastar", casillas: circulo(c, centro, 2), cd: 14, dano: [6, 6, 0], tipo: "contundente", derriba: true };
+}
+/** Leviatán, fase 1: un rayo que cruza toda la sala. Hay que cambiar de fila. */
+function rayoAbisal(c: Combate, u: Unidad): GolpeAnunciado {
+  const hs = vivos(c, "heroes");
+  let mejor = 1, max = -1;
+  for (let y = 1; y < c.alto - 1; y++) { const n = hs.filter((h) => Math.abs(h.y - y) <= 1).length; if (n > max) { max = n; mejor = y; } }
+  const casillas: Casilla[] = [];
+  for (let x = 0; x < c.ancho; x++) for (let y = mejor - 1; y <= mejor + 1; y++) if (dentro(c, { x, y })) casillas.push({ x, y });
+  return { de: u.id, nombre: "Rayo abisal", casillas, cd: 15, dano: [6, 6, 0], tipo: "rayo", derriba: false };
+}
+/** Leviatán, fase 2: la marea lo cubre todo menos tres refugios. */
+function mareaNegra(c: Combate, u: Unidad): GolpeAnunciado {
+  const seguras = new Set<string>();
+  const hs = vivos(c, "heroes");
+  for (let i = 0; i < 3; i++) {
+    const h = hs[i % Math.max(1, hs.length)] ?? u;
+    const cx = Math.min(c.ancho - 2, Math.max(1, h.x + dado(c.azar, 7) - 4)), cy = Math.min(c.alto - 2, Math.max(1, h.y + dado(c.azar, 5) - 3));
+    for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) seguras.add(`${cx + x},${cy + y}`);
+  }
+  const casillas: Casilla[] = [];
+  for (let y = 0; y < c.alto; y++) for (let x = 0; x < c.ancho; x++) if (!seguras.has(`${x},${y}`)) casillas.push({ x, y });
+  return { de: u.id, nombre: "Marea negra", casillas, cd: 15, dano: [7, 6, 0], tipo: "frío", derriba: true };
+}
+const GRANDES: Record<string, ((c: Combate, u: Unidad) => GolpeAnunciado)[]> = {
+  coloso: [martillazo, lluvia], reyCangrejo: [pinza, aplastar], leviatan: [rayoAbisal, mareaNegra],
+};
+
 const sinEnemigosCerca = (c: Combate, u: Unidad): boolean =>
   !vivos(c, u.bando === "heroes" ? "enemigos" : "heroes").some((e) => separacion(u, e) <= 1);
 
@@ -140,7 +186,7 @@ export const PODERES: Poder[] = [
   {
     id: "segundoAliento", nombre: "Segundo aliento", texto: "Recuperas 1d10+3 de vida.", grupo: "poderes",
     coste: "adicional", apunta: "yo", alcance: 0, uso: "segundoAliento", puede: (_c, u) => u.pg < u.pgMax,
-    hacer: ({ c, ev, u }) => { ev.push({ t: "gesto", id: u.id, poder: "segundoAliento" }); curar(c, ev, u, dado(c.azar, 10) + 3); },
+    hacer: ({ c, ev, u }) => { ev.push({ t: "gesto", id: u.id, poder: "segundoAliento" }); curar(c, ev, u, dado(c.azar, 10) + u.nivel); },
   },
   {
     id: "oleada", nombre: "Oleada de acción", texto: "Ganas una acción más este turno. Una vez por combate.", grupo: "poderes",
@@ -182,18 +228,18 @@ export const PODERES: Poder[] = [
   // ---------- Mago ----------
   {
     id: "descarga", nombre: "Descarga de fuego", texto: "1d10 de fuego a cualquier distancia. No gasta espacio.", grupo: "atacar",
-    coste: "accion", apunta: "enemigo", alcance: 24, ataque: (u) => hechizoAtaque("Descarga de fuego", u, [1, 10, 0], "fuego", 24),
+    coste: "accion", apunta: "enemigo", alcance: 24, ataque: (u) => hechizoAtaque("Descarga de fuego", u, [truco(u), 10, 0], "fuego", 24),
     hacer: ({ c, ev, u, objetivo: o, heroico, ventaja }) => {
       ev.push({ t: "gesto", id: u.id, poder: "descarga", objetivo: o!.id });
-      atacar(c, ev, u, o!, hechizoAtaque("Descarga de fuego", u, [1, 10, 0], "fuego", 24), { heroico, ventaja });
+      atacar(c, ev, u, o!, hechizoAtaque("Descarga de fuego", u, [truco(u), 10, 0], "fuego", 24), { heroico, ventaja });
     },
   },
   {
     id: "escarcha", nombre: "Rayo de escarcha", texto: "1d8 de frío y el enemigo se mueve 2 casillas menos. No gasta espacio.", grupo: "atacar",
-    coste: "accion", apunta: "enemigo", alcance: 12, ataque: (u) => hechizoAtaque("Rayo de escarcha", u, [1, 8, 0], "frío", 12),
+    coste: "accion", apunta: "enemigo", alcance: 12, ataque: (u) => hechizoAtaque("Rayo de escarcha", u, [truco(u), 8, 0], "frío", 12),
     hacer: ({ c, ev, u, objetivo: o, heroico, ventaja }) => {
       ev.push({ t: "gesto", id: u.id, poder: "escarcha", objetivo: o!.id });
-      const r = atacar(c, ev, u, o!, hechizoAtaque("Rayo de escarcha", u, [1, 8, 0], "frío", 12), { heroico, ventaja });
+      const r = atacar(c, ev, u, o!, hechizoAtaque("Rayo de escarcha", u, [truco(u), 8, 0], "frío", 12), { heroico, ventaja });
       if (r.acierto) poner(c, ev, o!, "frenado", { de: u.id, momento: "inicio" });
     },
   },
@@ -202,7 +248,7 @@ export const PODERES: Poder[] = [
     coste: "accion", apunta: "enemigo", alcance: 24, espacio: 1,
     hacer: ({ c, ev, u, objetivo: o }) => {
       ev.push({ t: "gesto", id: u.id, poder: "proyectil", objetivo: o!.id });
-      danar(c, ev, o!, dados(c.azar, 3, 4) + 3, "fuerza", { origen: u });
+      danar(c, ev, o!, dados(c.azar, 2 + truco(u), 4) + 2 + truco(u) + rasgo(u, "magia"), "fuerza", { origen: u });
     },
   },
   {
@@ -211,10 +257,10 @@ export const PODERES: Poder[] = [
     hacer: ({ c, ev, u, casilla }) => {
       const zona = cono(c, u, casilla!);
       ev.push({ t: "gesto", id: u.id, poder: "manosArdientes", casillas: zona });
-      const dano = dados(c.azar, 3, 6);
+      const dano = dados(c.azar, 2 + truco(u), 6) + rasgo(u, "magia");
       for (const o of vivos(c, "enemigos")) {
         if (!ocupa(o).some((p) => zona.some((q) => misma(p, q)))) continue;
-        danar(c, ev, o, salvar(c, ev, o, "des", cdHechizos(u), "Manos ardientes") ? dano / 2 : dano, "fuego");
+        danar(c, ev, o, salvar(c, ev, o, "des", cdHechizos(u), "Manos ardientes") ? dano / 2 : dano, "fuego", { origen: u });
       }
     },
   },
@@ -245,7 +291,7 @@ export const PODERES: Poder[] = [
     coste: "accion", apunta: "enemigo", alcance: 12,
     hacer: ({ c, ev, u, objetivo: o }) => {
       ev.push({ t: "gesto", id: u.id, poder: "llama", objetivo: o!.id });
-      if (!salvar(c, ev, o!, "des", cdHechizos(u), "Llama sagrada")) danar(c, ev, o!, dado(c.azar, 8), "radiante", { origen: u });
+      if (!salvar(c, ev, o!, "des", cdHechizos(u), "Llama sagrada")) danar(c, ev, o!, dados(c.azar, truco(u), 8) + rasgo(u, "magia"), "radiante", { origen: u });
       else ev.push({ t: "fallo", id: o!.id });
     },
   },
@@ -263,7 +309,7 @@ export const PODERES: Poder[] = [
     coste: "accion", apunta: "aliado", alcance: 1, espacio: 1,
     hacer: ({ c, ev, u, objetivo: o }) => {
       ev.push({ t: "gesto", id: u.id, poder: "curarHeridas", objetivo: o!.id });
-      curar(c, ev, o!, dados(c.azar, 2, 8) + u.mods.sab + 3); // +3 por Discípulo de la vida
+      curar(c, ev, o!, dados(c.azar, 2, 8) + u.mods.sab + u.nivel, u); // el nivel, por Discípulo de la vida
     },
   },
   {
@@ -271,7 +317,7 @@ export const PODERES: Poder[] = [
     coste: "adicional", apunta: "aliado", alcance: 12, espacio: 1,
     hacer: ({ c, ev, u, objetivo: o }) => {
       ev.push({ t: "gesto", id: u.id, poder: "palabra", objetivo: o!.id });
-      curar(c, ev, o!, dados(c.azar, 2, 4) + u.mods.sab + 3);
+      curar(c, ev, o!, dados(c.azar, 2, 4) + u.mods.sab + u.nivel, u);
     },
   },
   {
@@ -304,7 +350,7 @@ export const PODERES: Poder[] = [
     puede: (c, u) => c.unidades.some((x) => x.bando === "heroes" && !x.muerto && separacion(x, u) <= 6 && x.pg < x.pgMax / 2),
     hacer: ({ c, ev, u }) => {
       ev.push({ t: "gesto", id: u.id, poder: "canalizar" });
-      let quedan = 15;
+      let quedan = 5 * u.nivel;
       const heridos = c.unidades.filter((x) => x.bando === "heroes" && !x.muerto && separacion(x, u) <= 6).sort((a, b) => a.pg - b.pg);
       for (const x of heridos) {
         const n = Math.min(quedan, Math.floor(x.pgMax / 2) - x.pg);
@@ -316,10 +362,18 @@ export const PODERES: Poder[] = [
   // ---------- Enemigos ----------
   golpe("golpe", "Golpe", "", 0),
   {
+    id: "traicion", nombre: "Traición", texto: "", grupo: "atacar", coste: "accion", apunta: "enemigo", alcance: 0, ataque: (u) => u.ataques[0],
+    hacer: ({ c, ev, u, objetivo: o }) => { ev.push({ t: "gesto", id: u.id, poder: "golpe", objetivo: o!.id }); atacar(c, ev, u, o!, u.ataques[0]); },
+  },
+  {
+    id: "candil", nombre: "Candil", texto: "", grupo: "poderes", coste: "accion", apunta: "aliado", alcance: 8,
+    hacer: ({ c, ev, u, objetivo: o }) => { ev.push({ t: "gesto", id: u.id, poder: "palabra", objetivo: o!.id }); curar(c, ev, o!, dados(c.azar, 2, 6) + u.nivel); },
+  },
+  {
     id: "anunciar", nombre: "Preparar golpe", texto: "", grupo: "poderes", coste: "accion", apunta: "yo", alcance: 0,
     puede: (c) => !c.anuncio,
     hacer: ({ c, ev, u }) => {
-      c.anuncio = u.fase === 1 ? martillazo(c, u) : lluvia(c, u);
+      c.anuncio = GRANDES[u.clase]?.[u.fase - 1]?.(c, u) ?? martillazo(c, u);
       ev.push({ t: "gesto", id: u.id, poder: "anunciar" }, { t: "anuncio", golpe: c.anuncio });
     },
   },
@@ -330,7 +384,7 @@ export const PODERES: Poder[] = [
     coste: "accion", apunta: "aliado", alcance: 1, uso: "pociones",
     hacer: ({ c, ev, u, objetivo: o }) => {
       ev.push({ t: "gesto", id: u.id, poder: "pocion", objetivo: o!.id });
-      curar(c, ev, o!, dados(c.azar, 2, 4) + 2);
+      curar(c, ev, o!, dados(c.azar, 2, 4) + 2 + u.nivel, u);
     },
   },
   {
@@ -390,11 +444,11 @@ export const POR_CLASE: Record<string, string[]> = {
 const COMUNES = ["pocion", "escenario", "intimidar", "correr", "destrabarse", "esquivar", "ayudar"];
 
 export const poder = (id: string): Poder => {
-  const p = PODERES.find((x) => x.id === id);
+  const p = PODERES.find((x) => x.id === id) ?? habilidad(id);
   if (!p) throw new Error(`No existe el poder ${id}`);
   return p;
 };
-export const poderesDe = (u: Unidad): Poder[] => [...(POR_CLASE[u.clase] ?? []), ...COMUNES].map(poder);
+export const poderesDe = (u: Unidad): Poder[] => [...(POR_CLASE[u.clase] ?? []), ...u.aprendidos, ...COMUNES].map(poder);
 
 /** El arma espiritual ya invocada golpea sin gastar otro espacio. */
 export const gastaEspacio = (u: Unidad, p: Poder): boolean =>
@@ -409,6 +463,7 @@ export function sinRecursos(c: Combate, u: Unidad, p: Poder): string | undefined
     if (!(u.espacios[p.espacio! - 1] > 0)) return `No te quedan espacios de nivel ${p.espacio}`;
   }
   if (p.uso && !(u.usos[p.uso] > 0)) return "No te quedan usos";
+  if (u.aprendidos.includes(p.id) && !(u.usos[p.id] > 0)) return "No te quedan usos";
   if (p.puede && !p.puede(c, u)) return "Ahora no se puede";
   return undefined;
 }
@@ -428,7 +483,7 @@ export function objetivos(c: Combate, u: Unidad, p: Poder): { ids: string[]; cas
   const cerca = (o: Unidad) => separacion(u, o) <= alcance;
   switch (p.apunta) {
     case "enemigo":
-      return { casillas: [], ids: vivos(c, u.bando === "heroes" ? "enemigos" : "heroes")
+      return { casillas: [], ids: vivos(c, u.bando === "heroes" || p.id === "traicion" ? "enemigos" : "heroes").filter((o) => o.id !== u.id)
         .filter((o) => cerca(o) && (alcance <= 2 || cobertura(c, u, o) !== "total")).map((o) => o.id) };
     case "aliado":
       return { casillas: [], ids: c.unidades.filter((o) => {
@@ -460,6 +515,7 @@ export function usarPoder(c: Combate, ev: Evento[], u: Unidad, p: Poder, idObjet
   if (p.coste === "accion") u.turno.acciones--; else u.turno.adicional = false;
   if (gastaEspacio(u, p)) { u.espacios[p.espacio! - 1]--; u.turno.espacioUsado = true; }
   if (p.uso) u.usos[p.uso]--;
+  if (u.aprendidos.includes(p.id)) u.usos[p.id]--;
   const objetivo = idObjetivo ? buscar(c, idObjetivo) : undefined;
   const objeto = p.apunta === "objeto" && casilla ? objetoEn(c, casilla) : undefined;
   const antes = ev.length;

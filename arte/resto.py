@@ -131,9 +131,9 @@ def interfaz():
         a[m]=c; return a
     png('panel',[liso(r(panel(48,48)),1)]); png('boton',[liso(r(panel(32,24,o,f,False)),0) for o,f in(('#8d6a34','#2e2540'),('#e6bd5c','#4a3560'),('#55505f','#1f1b28'),('#ffe08a','#7c2434'))])
     # retratos
-    H.LIENZO=None; H.POSE={}; import jefe as J; fr=[]
-    for f,cx,cy,c in((H.guerrera,47,20,'#7c3040'),(H.picaro,47,22,'#2f5a44'),(H.mago,43,30,'#35508f'),(H.clerigo,43,22,'#8a6f3c'),(J.cascote,42,24,'#4a3a4e'),(J.ascua,30,36,'#5a2a22'),(J.coloso,114,56,'#5a2a22')):
-        o=f(); k=2 if f is J.coloso else 1; n=26*k; s=Buf(n,n); s.al[:]=hx(c); y=np.mgrid[0:n,0:n][0]; s.al*=(1.25-y/n*.8)[...,None]; s.a[:]=True; s.blit(o,n//2-cx,n//2-cy); q=r(s); fr.append(q[::k,::k] if k>1 else q)
+    H.LIENZO=None; H.POSE={}; import jefe as J; import bestias as B; fr=[]
+    for f,cx,cy,c in((H.guerrera,47,20,'#7c3040'),(H.picaro,47,22,'#2f5a44'),(H.mago,43,30,'#35508f'),(H.clerigo,43,22,'#8a6f3c'),(J.cascote,42,24,'#4a3a4e'),(J.ascua,30,36,'#5a2a22'),(J.coloso,114,56,'#5a2a22'),(B.ahogado,49,25,'#22404a'),(B.medusa,30,20,'#2c2456'),(B.cangrejo,48,38,'#4a2230'),(B.farolero,48,28,'#1c2c4c'),(B.rompequillas,135,136,'#4a2230'),(B.leviatan,128,120,'#14243c')):
+        o=f(); k=2 if f is J.coloso else 4 if f in(B.rompequillas,B.leviatan) else 1; n=26*k; s=Buf(n,n); s.al[:]=hx(c); y=np.mgrid[0:n,0:n][0]; s.al*=(1.25-y/n*.8)[...,None]; s.a[:]=True; s.blit(o,n//2-cx,n//2-cy); q=r(s); fr.append(q[::k,::k] if k>1 else q)
     png('retratos',fr)
     # iconos del menú, 20x20
     def ic(f): b=Buf(20,20); f(b); d=nd.binary_dilation(b.a,np.ones((3,3)))&~b.a; b.al[d]=(16,10,18); b.n[d]=(0,0,1); b.a|=d; return r(b)
@@ -159,14 +159,50 @@ def interfaz():
     def sol(b): [b.part(b.line([(10+4*math.cos(i*.785),10+4*math.sin(i*.785)),(10+9*math.cos(i*.785),10+9*math.sin(i*.785))],2),'#ffc850',1,emi=.6) for i in range(8)]; b.part(b.ell(10,10,5,5),'#fff0b0',3,emi=.7)
     def puntos(b): [b.part(b.ell(x,10,2.6,2.6),'#efe6d0',1.5,sp=1) for x in(3.5,10,16.5)]
     def atras(b): b.part(b.poly([(1,10),(9,2),(9,7),(18,7),(18,13),(9,13),(9,18)]),'#efe6d0',2,sp=.6)
-    png('iconos',[ic(f) for f in(espada,estr,poc,habla,bota,reloj,alto,cruz,fuego,dardos,rayos,fogon,corazon,escu,mart,colu,filos,sol,puntos,atras)])
+    A=lambda n,r,o=0:[(10+r*math.cos(o+i*math.tau/n),10+r*math.sin(o+i*math.tau/n)) for i in range(n)]
+    def giro(b): [b.part(b.line([(10+r*math.cos(a+k*2.09),10+r*math.sin(a+k*2.09)) for a,r in((0,2),(.8,5),(1.5,8),(2.2,9))],3.4,1.4),('#d5e2f5','#9fd0ff','#d5e2f5')[k],1.2,sp=1,emi=.25) for k in range(3)]
+    def seismo(b): b.part(b.poly([(1,12),(19,12),(17,18),(3,18)]),'#8a6a4c',3,1); b.part(b.poly([(9,12),(12,12),(10,15),(12,18),(8,18),(9,15)]),'#ffb35a',1,emi=.9); [b.part(b.poly([(x-2.4,11),(x,y),(x+2.4,11)]),'#b98a5c',1.6) for x,y in((4,5),(10,1),(16,5))]
+    def hacha(b): b.part(b.line([(5,18),(13,4)],2.6),'#7c5334',1); b.part(b.blob([(10,2),(17,1),(19,8),(15,12),(12,8)]),'#d5e2f5',2.4,sp=1); b.part(b.poly([(9,3),(5,1),(6,7)]),'#c23d2a',1.4,sp=1)
+    def luna(b): m=b.ell(10,10,8.4,8.4)&~b.ell(13.4,8,7,7); b.part(m,'#8a7ad8',3,sp=1,emi=.4); b.part(b.poly([(13,5),(14,8),(17,9),(14,10),(13,13),(12,10),(9,9),(12,8)]),'#e6e0ff',1,emi=.8)
+    def dagas(b): [(b.part(b.poly([(x,y+7),(x-1.8,y+1),(x,y-3),(x+1.8,y+1)]),'#d5e2f5',1.2,sp=1),b.part(b.line([(x-2.2,y-2.4),(x+2.2,y-2.4)],1.6),'#d8a83c',.8)) for x,y in((4,5),(10,10),(16,4))]
+    def ancla(b): b.part(b.line([(10,5),(10,17)],2.8),'#aeb6c8',1.2,sp=1); b.part(b.line([(3,11),(5,16),(10,18),(15,16),(17,11)],2.8),'#aeb6c8',1.2,sp=1); b.part(b.line([(6,7),(14,7)],2.2),'#aeb6c8',1,sp=1); b.part(b.ell(10,3,2.6,2.6)&~b.ell(10,3,1,1),'#d8a83c',1,sp=1)
+    def sangre(b): b.part(b.blob([(10,1),(14.5,8),(16,13),(10,18.5),(4,13),(5.5,8)]),'#c8203a',4,sp=1,emi=.4); b.px([(7,12),(7,13),(8,14)],'#ffc0c8')
+    def chispa(b): b.part(b.poly([(12,1),(4,11),(9,11),(6,19),(16,8),(11,8),(14,1)]),'#8fd8ff',2,sp=1,emi=.8)
+    def bola(b): b.part(b.ell(11,11,7.6,7.6),'#e8541c',4,emi=.6); b.part(b.ell(11.6,11.6,4.6,4.6),'#ffc24a',3,emi=.8); b.part(b.ell(12,12,2,2),'#fff6cf',1,emi=1); [b.part(b.line([(8,6),(x,y)],3,1),'#e8541c',1,emi=.6) for x,y in((1,3),(5,1))]
+    def vortice(b): b.part(b.line([(10+r*math.cos(a),10+r*.8*math.sin(a)) for a,r in((k*.7,1+k*.75) for k in range(12))],2,3.2),'#58c0e8',1.4,sp=1,emi=.4); b.part(b.ell(10,10,2,2),'#eafcff',1,emi=.9)
+    def copo(b): [b.part(b.line([(10-8*math.cos(a),10-8*math.sin(a)),(10+8*math.cos(a),10+8*math.sin(a))],2.2),'#bfeaff',1,sp=1,emi=.5) for a in(math.pi/2,math.pi/6,-math.pi/6)]; [b.part(b.ell(x,y,1.6,1.6),'#ffffff',1,emi=.8) for x,y in A(6,5,math.pi/2)]
+    def ola(b): b.part(b.blob([(1,18),(2,10),(7,3),(14,3),(18,8),(14,8),(12,11),(14,15),(19,18)]),'#2f8fa8',4,sp=1,emi=.3); b.part(b.line([(5,8),(9,4),(14,4),(17,7)],1.8),'#e6fbff',1,emi=.6)
+    def zarza(b): b.part(b.line([(3,18),(6,11),(12,11),(14,5),(18,2)],3,1.6),'#4f8f4c',1.3,sp=.4); [b.part(b.poly(q),'#a8d870',1) for q in([(5,12),(1,9),(7,9)],[(10,11),(10,16),(13,11)],[(13,7),(9,4),(14,4)],[(4,16),(9,17),(5,13)])]
+    def cuerno(b): b.part(b.line([(3,15),(8,14),(13,9),(16,4)],3,8),'#d9c9a0',2.4,sp=.6); b.part(b.ell(16,4.4,3,3),'#8a6a34',1.4,sp=1); [b.part(b.line(q,1.6),'#ffe08a',.8,emi=.7) for q in([(3,3),(7,6)],[(9,1),(10,4)],[(1,8),(5,9)])]
+    def pacto(b): b.part(b.blob([(1,10),(5,5),(10,3.4),(15,5),(19,10),(15,15),(10,16.6),(5,15)]),'#e6dcf5',3,sp=.5); b.part(b.ell(10,10,4.6,4.6),'#8a3fc8',2,sp=1,emi=.5); b.part(b.poly([(10,6),(11.6,10),(10,14),(8.4,10)]),'#12081c',1)
+    def eco(b): b.part(b.blob([(10,1.5),(15,8),(14.6,15),(10,18.5),(5.4,15),(5,8)]),'#3fc8c0',4,sp=1,emi=.55); b.part(b.blob([(10,7),(12.4,11),(12,15),(10,16.4),(8,15),(7.6,11)]),'#eafffa',2,emi=.9)
+    def casco(b): b.part(b.blob([(3,5),(7,3),(10,5),(13,3),(17,5),(16,16),(10,18.6),(4,16)]),'#8c97ae',4,1,2,sp=1); b.part(b.line([(10,6),(10,17)],1.6),'#d8a83c',1,sp=1); b.part(b.line([(4,11),(16,11)],1.8),'#6b4a38',1)
+    def amuleto(b): b.part(b.line([(3,1),(5,8),(10,11),(15,8),(17,1)],1.6),'#d8a83c',.8,sp=1); b.part(b.poly([(10,9),(14.4,13),(10,19),(5.6,13)]),'#e0405a',2.4,sp=1,emi=.45); b.px([(9,12),(8,13)],'#ffd0d8')
+    def perla(b): b.part(b.blob([(1,13),(4,17.6),(16,17.6),(19,13),(10,15)]),'#8a6a9a',2.4,sp=.6); b.part(b.ell(10,9,6,6),'#f0e8ff',5,sp=1,emi=.4); b.px([(7,6),(8,6),(7,7)],'#ffffff',1)
+    def farito(b): b.part(b.poly([(6,19),(7.4,7),(12.6,7),(14,19)]),'#d8d0c8',3); b.part(b.poly([(6.6,15),(7,11),(13,11),(13.4,15)]),'#b8323c',3); b.part(b.poly([(7,2.6),(13,2.6),(13,7),(7,7)]),'#ffe08a',1.4,emi=1); b.part(b.poly([(6,3),(14,3),(10,0)]),'#7c2434',1.2); [b.part(b.poly([(x,4.8),(x2,2),(x2,8)]),'#ffe9a0',1,emi=.6) for x,x2 in((6,0),(14,20))]
+    def libro(b): b.part(b.poly([(1,4),(10,6),(19,4),(19,16),(10,18.6),(1,16)]),'#6b3040',2); b.part(b.poly([(2.6,3),(9.6,5),(9.6,16),(2.6,14)]),'#efe2bd',2); b.part(b.poly([(10.4,5),(17.4,3),(17.4,14),(10.4,16)]),'#efe2bd',2); b.px([(x,y) for y in(7,9,11) for x in(4,5,6,7,12,13,14,15)],'#8a7a5a')
+    png('iconos',[ic(f) for f in(espada,estr,poc,habla,bota,reloj,alto,cruz,fuego,dardos,rayos,fogon,corazon,escu,mart,colu,filos,sol,puntos,atras,
+        giro,seismo,hacha,luna,dagas,ancla,sangre,chispa,bola,vortice,copo,ola,zarza,cuerno,pacto,eco,casco,amuleto,perla,farito,libro)])
+    # paradas del mapa, 30x30
+    def pa(f,fondo): b=Buf(30,30); b.part(b.ell(15,15,14.2,14.2),'#8d6a34',2,sp=1); b.part(b.ell(15,15,12,12),fondo,6,ol=.5); b.T(0,0,0,15,15,1); f(b); b.F(); return r(b)
+    def craneo(b,c='#e6dcc4',cu=0):
+        if cu: [b.part(b.line([(15+s*5,10),(15+s*10,8),(15+s*11,2)],4,1.2),'#c23d2a' if cu<2 else '#d8a83c',1.6,sp=.8) for s in(-1,1)]
+        b.part(b.blob([(8,13),(10,7),(15,5.4),(20,7),(22,13),(19.6,17),(19,22),(11,22),(10.4,17)]),c,6,.6,2); [b.part(b.ell(15+s*3.4,13.4,2.3,2.7),'#2a0c14',1) for s in(-1,1)]; [b.px([(int(15+s*3.4),13)],'#ff5a3c' if cu else '#8a8474',1) for s in(-1,1)]; b.px([(15,17),(14,18),(16,18)]+[(x,y) for x in(13,15,17) for y in(20,21)],'#2a0c14')
+    def cruzadas(b): 
+        for s in(-1,1): X=lambda v:15+s*v; b.part(b.poly([(X(-5),17),(X(6),4),(X(8.6),3),(X(8.4),6),(X(-2.6),19.6)]),'#d5e2f5',2,sp=1); b.part(b.line([(X(-7.6),15),(X(-1.6),21)],2.4),'#d8a83c',1,sp=1); b.part(b.line([(X(-5),18.6),(X(-8.4),23)],2.6),'#7c5334',1)
+    def hog(b): [b.part(b.line(q,3),'#7c5334',1.4) for q in([(7,22),(22,18)],[(8,18),(23,22)])]; llama(b,15,19,1.35,1,1)
+    def cofre(b): b.part(b.poly([(6,14),(24,14),(24,23),(6,23)]),'#8a5a34',3,.6); b.part(b.blob([(6,14),(7,8),(15,6.6),(23,8),(24,14)]),'#a06c3e',4,.6); [b.part(b.poly([(x,8),(x+2.4,8),(x+2.4,23),(x,23)]),'#d8a83c',1,sp=1) for x in(8,19.6)]; b.part(b.ell(15,15,2.4,2.8),'#ffe08a',1.2,sp=1,emi=.4)
+    def altar(b): b.part(b.poly([(8,23),(9,17),(21,17),(22,23)]),'#8f8aa6',2.4,.6); b.part(b.poly([(7,15),(23,15),(22,18),(8,18)]),'#b4aec8',1.6); b.part(b.poly([(15,3),(19,9),(15,14.6),(11,9)]),'#a87aff',2.4,sp=1,emi=.7); b.px([(14,7),(13,8)],'#ffffff',1)
+    def saco(b): b.part(b.blob([(10,11),(20,11),(24,19),(20,24),(10,24),(6,19)]),'#b08a4c',5,1,2); b.part(b.poly([(11,6),(19,6),(18,11),(12,11)]),'#c9a464',2); b.part(b.line([(11,11),(19,11)],2),'#7c2434',1); b.part(b.ell(15,17.6,3,3.4),'#3fc8c0',1.6,emi=.5)
+    def duda(b): b.part(b.line([(10.6,10),(12,6.6),(16,5.6),(19.4,8.4),(18.6,12),(15.4,14),(15,17.4)],3.4),'#ffe9a8',1.4,sp=1,emi=.4); b.part(b.ell(15,22.4,2.1,2.1),'#ffe9a8',1,emi=.4)
+    png('paradas',[pa(f,c) for f,c in((cruzadas,'#3a4a6e'),(lambda b:craneo(b,cu=1),'#5a2238'),(hog,'#4a2a22'),(cofre,'#3a4030'),(altar,'#38285c'),(saco,'#24484c'),(duda,'#40395c'),(lambda b:craneo(b,'#ffd9a0',2),'#7c1c28'))])
     # rombo de Ímpetu: vacío y lleno
     def gema(c,e): b=Buf(15,17); b.part(b.poly([(1,8.5),(7.5,1),(14,8.5),(7.5,16)]),'#6b4a24',2,sp=1); b.part(b.poly([(3,8.5),(7.5,3.4),(12,8.5),(7.5,13.6)]),c,3,sp=1,emi=e); return r(b)
     png('gema',[gema('#2a2030',0),gema('#ff8a2e',.7)])
     # estados: iconos de 9x9 a mano
     E={'derribado':('#d9a070',"...|..#..|..#..|#####|.###.|..#.."),'asustado':('#c79be8',".###.|#.#.#|#####|#####|#.#.#"),'frenado':('#8fd8ff',"#.#.#|.###.|#####|.###.|#.#.#"),'marcado':('#ff6a5a',".###.|#...#|#.#.#|#...#|.###."),
        'iluminado':('#ffe08a',"#.#.#|.###.|##.##|.###.|#.#.#"),'bendecido':('#ffe9a8',"..#..|..#..|#####|..#..|..#.."),'esquivando':('#9fd0b0',"#...#|##.##|.###.|..#.."),'escondido':('#8a9a8a',".###.|#...#|#####|.#.#."),
-       'ayudado':('#7ee08a',"..#..|.###.|#####|..#..|..#.."),'apuntando':('#ff9a5a',"..#..|.###.|##.##|.###.|..#.."),'destrabado':('#c8c0a0',"#..#.|.##.#|.##..|#..#."),'escudo':('#7db4ff',"#####|#####|#####|.###.|..#.."),'cegado':('#b0a0b0',"#...#|.#.#.|..#..|.#.#.|#...#"),'invisible':('#a8e0e8',".#.#.|#.#.#|.#.#.|#.#.#")}
+       'ayudado':('#7ee08a',"..#..|.###.|#####|..#..|..#.."),'apuntando':('#ff9a5a',"..#..|.###.|##.##|.###.|..#.."),'destrabado':('#c8c0a0',"#..#.|.##.#|.##..|#..#."),'escudo':('#7db4ff',"#####|#####|#####|.###.|..#.."),'cegado':('#b0a0b0',"#...#|.#.#.|..#..|.#.#.|#...#"),'invisible':('#a8e0e8',".#.#.|#.#.#|.#.#.|#.#.#"),'ardiendo':('#ff8a2e',"..#..|.##..|.###.|#####|.###."),'congelado':('#bfeaff',"#####|#...#|#.#.#|#...#|#####"),'encantado':('#ff7ac8',".#.#.|#####|#####|.###.|..#..")}
     a=lienzo(9*len(E),9)
     for i,(c,s) in enumerate(E.values()):
         f=s.split('|'); ox=i*9+2; oy=(9-len(f))//2; a[:,i*9:i*9+9]=(20,14,24,255); a[0,i*9]=a[8,i*9]=a[0,i*9+8]=a[8,i*9+8]=0

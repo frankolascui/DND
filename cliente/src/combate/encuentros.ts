@@ -1,9 +1,9 @@
 // ============================================================
 // ENCUENTROS: quién pelea, dónde y con qué números
-// Todos los héroes son de nivel 3. Los enemigos son de prueba:
+// Aquí los héroes son de nivel 3. Los enemigos son de prueba:
 // están inventados para la arena y no salen en la historia.
 // ============================================================
-import { turnoVacio } from "./motor";
+import { conFichas, turnoVacio } from "./motor";
 import type { Ataque, Clase, Combate, ObjetoEscenario, Unidad } from "./tipos";
 
 type Ficha = Pick<Unidad, "nombre" | "clase" | "ca" | "mov" | "mods" | "salva" | "ataques"> & Partial<Unidad> & { pg: number };
@@ -46,6 +46,31 @@ export const FICHAS: Record<Clase, Ficha> = {
     nombre: "Coloso de brasas", clase: "coloso", guardia: 6, tam: 3, pg: 150, ca: 15, mov: 4, mods: mods(5, -1, 4, -2, 1, 0), salva: ["con"],
     ataques: [at("Puñetazo", 7, [2, 8, 5], "contundente", 2)], resiste: ["fuego"], vulnerable: ["frío"], competencia: 3,
   },
+  // ---------- Solo en la expedición ----------
+  ahogado: {
+    nombre: "Ahogado", clase: "ahogado", guardia: 2, pg: 22, ca: 12, mov: 5, mods: mods(2, 0, 2, -3, 0, -2), salva: [],
+    ataques: [at("Zarpazo", 4, [1, 8, 2], "cortante")], vulnerable: ["rayo"],
+  },
+  medusa: {
+    nombre: "Medusa", clase: "medusa", pg: 12, ca: 12, mov: 5, mods: mods(-2, 2, 0, -3, 1, -1), salva: [],
+    ataques: [at("Descarga", 4, [1, 6, 2], "rayo", 8, { distancia: true })], resiste: ["rayo", "frío"], vulnerable: ["cortante"],
+  },
+  cangrejo: {
+    nombre: "Cangrejo", clase: "cangrejo", guardia: 5, pg: 24, ca: 15, mov: 4, mods: mods(3, -1, 3, -4, 0, -4), salva: ["fue"],
+    ataques: [at("Pinza", 5, [1, 10, 3], "contundente")], vulnerable: ["contundente"],
+  },
+  farolero: {
+    nombre: "Farolero", clase: "farolero", guardia: 2, pg: 22, ca: 13, mov: 5, mods: mods(0, 1, 1, 2, 2, 2), salva: ["sab"],
+    ataques: [at("Luz fría", 5, [1, 8, 2], "frío", 9, { distancia: true })], resiste: ["frío"], vulnerable: ["fuego"],
+  },
+  reyCangrejo: {
+    nombre: "Rompequillas", clase: "reyCangrejo", guardia: 6, tam: 3, pg: 150, ca: 14, mov: 4, mods: mods(5, -1, 5, -3, 1, -2), salva: ["fue", "con"],
+    ataques: [at("Pinzazo", 6, [2, 6, 4], "cortante", 2)], vulnerable: ["rayo"], competencia: 3,
+  },
+  leviatan: {
+    nombre: "Leviatán", clase: "leviatan", guardia: 8, tam: 3, pg: 190, ca: 16, mov: 4, mods: mods(5, 1, 5, 0, 3, 2), salva: ["con", "sab"],
+    ataques: [at("Mordisco", 8, [2, 10, 5], "perforante", 2)], resiste: ["frío"], vulnerable: ["fuego"], competencia: 4,
+  },
 };
 
 export function crearUnidad(clase: Clase, id: string, x: number, y: number, numero?: number): Unidad {
@@ -53,7 +78,7 @@ export function crearUnidad(clase: Clase, id: string, x: number, y: number, nume
   const heroe = ["guerrera", "picaro", "mago", "clerigo"].includes(clase);
   return {
     tam: 1, pgTemp: 0, competencia: 2, resiste: [], vulnerable: [], estados: [], reaccion: true, iniciativa: 0, impetuEnRonda: 0,
-    guardia: 0, guardiaMax: f.guardia ?? 0, muerto: false, ultimaAccionUsada: false, pierdeAccion: false, fase: 1, turnosJugados: 0,
+    guardia: 0, guardiaMax: f.guardia ?? 0, nivel: 3, golpes: 1, rasgos: {}, aprendidos: [], sangre: 0, ultimoUsado: false, remato: false, muerto: false, ultimaAccionUsada: false, pierdeAccion: false, fase: 1, turnosJugados: 0,
     ...f,
     id, x, y, pgMax: f.pg, bando: heroe ? "heroes" : "enemigos",
     nombre: numero ? `${f.nombre} ${numero}` : f.nombre,
@@ -61,6 +86,8 @@ export function crearUnidad(clase: Clase, id: string, x: number, y: number, nume
     espacios: [...(f.espacios ?? [])], usos: { ...(f.usos ?? {}) }, turno: turnoVacio(), muerte: { exitos: 0, fallos: 0, estable: false },
   };
 }
+
+conFichas(crearUnidad); // el motor las necesita para los refuerzos de los jefes
 
 export interface Encuentro {
   id: string; nombre: string; texto: string;
@@ -71,7 +98,7 @@ export interface Encuentro {
 
 export const ANCHO = 20, ALTO = 8;
 
-const OBJETOS: Encuentro["objetos"] = [
+export const OBJETOS: Encuentro["objetos"] = [
   { id: "columna1", tipo: "columna", x: 7, y: 1 },
   { id: "columna2", tipo: "columna", x: 7, y: 6 },
   { id: "brasero1", tipo: "brasero", x: 10, y: 2 },
@@ -96,7 +123,7 @@ export const ENCUENTROS: Encuentro[] = [
 
 export type Dificultad = "facil" | "normal";
 /** En fácil los enemigos aguantan menos y pegan más flojo; en normal, al revés. Las reglas son las mismas. */
-const AJUSTE: Record<Dificultad, { vida: number; dano: number }> = { facil: { vida: 0.75, dano: 0.6 }, normal: { vida: 1.2, dano: 1.25 } };
+export const AJUSTE: Record<Dificultad, { vida: number; dano: number }> = { facil: { vida: 0.75, dano: 0.6 }, normal: { vida: 1.2, dano: 1.25 } };
 
 export function crearCombate(id: string, semilla: number, dificultad: Dificultad = "normal"): Combate {
   const e = ENCUENTROS.find((x) => x.id === id);
@@ -108,13 +135,18 @@ export function crearCombate(id: string, semilla: number, dificultad: Dificultad
     return crearUnidad(clase, `e${i + 1}`, x, y, varios ? cuenta[clase] : undefined);
   });
   for (const x of enemigos) x.pg = x.pgMax = Math.round(x.pgMax * AJUSTE[dificultad].vida * (e.vida ?? 1));
+  const heroes = (["guerrera", "picaro", "mago", "clerigo"] as Clase[]).map((k, i) => crearUnidad(k, k, SALIDA[i].x, SALIDA[i].y));
+  return montarCombate(semilla, [...heroes, ...enemigos], e.objetos, AJUSTE[dificultad].dano);
+}
+
+/** Dónde empieza cada héroe. */
+export const SALIDA = [{ x: 4, y: 3 }, { x: 4, y: 5 }, { x: 2, y: 4 }, { x: 2, y: 2 }];
+
+/** Un combate con quien tú quieras: lo usan la arena y la expedición. */
+export function montarCombate(semilla: number, unidades: Unidad[], objetos: Encuentro["objetos"], danoAHeroes: number, inspiracion = 3): Combate {
   return {
-    azar: { semilla }, ancho: ANCHO, alto: ALTO,
-    unidades: [
-      crearUnidad("guerrera", "guerrera", 4, 3), crearUnidad("picaro", "picaro", 4, 5),
-      crearUnidad("mago", "mago", 2, 4), crearUnidad("clerigo", "clerigo", 2, 2), ...enemigos,
-    ],
-    objetos: e.objetos.map((o) => ({ ...o, usado: false })),
-    lava: [], orden: [], indice: 0, ronda: 0, impetu: 0, inspiracion: 3, repite: false, conjuntos: 0, danoAHeroes: AJUSTE[dificultad].dano, ultimaAccion: [],
+    azar: { semilla }, ancho: ANCHO, alto: ALTO, unidades,
+    objetos: objetos.map((o) => ({ ...o, usado: false })),
+    lava: [], orden: [], indice: 0, ronda: 0, impetu: 0, inspiracion, suma: 0, repite: false, conjuntos: 0, danoAHeroes, ultimaAccion: [],
   };
 }

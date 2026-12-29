@@ -9,10 +9,11 @@ import type { Azar } from "./azar";
 export interface Casilla { x: number; y: number }
 
 export type Bando = "heroes" | "enemigos";
-export type Clase = "guerrera" | "picaro" | "mago" | "clerigo" | "cascote" | "ascua" | "coloso";
+export type Clase = "guerrera" | "picaro" | "mago" | "clerigo" | "cascote" | "ascua" | "coloso"
+  | "ahogado" | "medusa" | "cangrejo" | "farolero" | "reyCangrejo" | "leviatan";
 export type Atributo = "fue" | "des" | "con" | "int" | "sab" | "car";
 export type TipoDano =
-  | "cortante" | "perforante" | "contundente" | "fuego" | "frío" | "fuerza" | "radiante";
+  | "cortante" | "perforante" | "contundente" | "fuego" | "frío" | "fuerza" | "radiante" | "rayo";
 
 export type NombreEstado =
   | "derribado"    // de cerca te atacan con ventaja; levantarte cuesta medio movimiento
@@ -29,6 +30,9 @@ export type NombreEstado =
   | "escudo"       // +5 a la CA (hechizo Escudo)
   | "cegado"       // atacas con desventaja y te atacan con ventaja
   | "roto"         // guardia rota: el próximo golpe tiene ventaja y es crítico
+  | "ardiendo"     // 1d6 de fuego al empezar cada uno de sus 2 próximos turnos
+  | "congelado"    // pierde su próxima acción
+  | "encantado"    // en su próximo turno pelea para el otro bando
   | "invisible";   // como escondido, y además te atacan con desventaja
 
 /** Un estado dura hasta el inicio o el final de un turno de alguien. */
@@ -38,6 +42,17 @@ export interface EstadoActivo {
   acaba?: { de: string; momento: "inicio" | "fin" };
 }
 
+/**
+ * RASGOS: mejoras pasivas. Los dan los talentos, el equipo y los enemigos de élite.
+ * Cada una es un número que se suma, así que añadir un objeto nuevo es escribir datos, no código.
+ */
+export type Rasgo =
+  | "acierto" | "dano" | "magia" | "critico" | "danoCritico" | "ca" | "pg" | "mov" | "salva" | "resiste"
+  | "robo" | "regenera" | "inicio" | "guardia" | "rompe" | "quema" | "hiela" | "sangra" | "rayo"
+  | "espinas" | "contragolpe" | "mata" | "rematar" | "primero" | "ultimo" | "cura" | "solo" | "manada" | "gigante"
+  | "herido" | "espacios" | "impetu" | "fortuna" | "ecos" | "suerte" | "frascos" | "usos";
+export type Rasgos = Partial<Record<Rasgo, number>>;
+
 export interface Ataque {
   nombre: string;
   bono: number;                          // lo que se suma al d20
@@ -45,6 +60,7 @@ export interface Ataque {
   tipo: TipoDano;
   alcance: number;                       // en casillas; 1 = cuerpo a cuerpo
   distancia?: boolean;                   // true si es un ataque a distancia
+  conjuro?: boolean;                     // hechizo: suma «magia» en vez de «dano»
   sutil?: boolean;                       // vale para el ataque furtivo
 }
 
@@ -90,6 +106,14 @@ export interface Unidad {
   guardia: number; guardiaMax: number;   // golpes que aguanta su defensa antes de romperse (0 = no tiene)
   fase: number;                          // solo jefes: 1 o 2
   turnosJugados: number;
+  nivel: number;
+  golpes: number;                        // ataques de arma por acción
+  rasgos: Rasgos;
+  aprendidos: string[];                  // habilidades que ha elegido (ver habilidades.ts)
+  sangre: number;                        // al llegar a SANGRE_MAX revienta
+  ultimoUsado: boolean;                  // ya se salvó una vez de caer
+  remato: boolean;                       // ya ganó una acción por matar este turno
+  aura?: string;                         // color de los enemigos de élite
 }
 
 export type TipoObjeto = "columna" | "brasero";
@@ -121,6 +145,7 @@ export interface Combate {
   ronda: number;
   impetu: number;
   inspiracion: number;                   // tiradas falladas que el grupo puede repetir
+  suma: number;                          // enemigos que han aparecido a mitad de combate
   repite: boolean;                       // la acción en curso puede gastar inspiración
   conjuntos: number;                     // golpes conjuntos hechos (se puede repetir si se llena el Ímpetu)
   danoAHeroes: number;                   // 0.6 en fácil, 1.25 en normal
@@ -142,7 +167,7 @@ export type Accion =
 export type Evento =
   | { t: "ronda"; ronda: number }
   | { t: "turno"; id: string }
-  | { t: "mover"; id: string; ruta: Casilla[]; modo?: "andar" | "empujado" | "magia" }
+  | { t: "mover"; id: string; ruta: Casilla[]; modo?: "andar" | "empujado" | "magia" | "carga" }
   | { t: "tirada"; id: string; que: "ataque" | "salvación" | "muerte" | "prueba";
       dados: number[]; usado: number; mod: number; total: number; contra: number;
       exito: boolean; critico: boolean; pifia: boolean; nombre: string; decisiva?: boolean }
@@ -158,6 +183,11 @@ export type Evento =
   | { t: "impetu"; valor: number }
   | { t: "guardia"; id: string; valor: number; rota?: boolean }
   | { t: "inspiracion"; quedan: number }
+  | { t: "rayo"; de: string; a: string }
+  | { t: "sangre"; id: string; valor: number; revienta?: boolean }
+  | { t: "escudo"; id: string; valor: number }
+  | { t: "aparece"; id: string }
+  | { t: "aguanta"; id: string }
   | { t: "conjunto"; a: string; b: string; objetivo: string; nombre: string }
   | { t: "anuncio"; golpe: GolpeAnunciado }
   | { t: "anuncioFuera"; motivo: "interrumpido" | "lanzado" }

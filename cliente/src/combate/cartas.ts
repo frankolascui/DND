@@ -8,8 +8,9 @@
 import { cono, destinos, distancia, misma, ocupa, separacion, type Paso } from "./mapa";
 import { objetivos, poder, poderesDe, sinRecursos, zonaObjeto, cdHechizos, type Poder } from "./poderes";
 import { peligro } from "./ia";
-import { enUltimaAccion, NOMBRE_CONJUNTO, parejaDe, parejas } from "./motor";
-import { enPie, IMPETU_MAX, probabilidad, tiene, vivos } from "./reglas";
+import { actor, enUltimaAccion, NOMBRE_CONJUNTO, parejaDe, parejas } from "./motor";
+import { enPie, IMPETU_MAX, probabilidad, rasgo, tiene, vivos } from "./reglas";
+import { habilidad } from "./habilidades";
 import type { Accion, Casilla, Combate, Unidad } from "./tipos";
 
 /** Una forma concreta de usar la carta: contra quién y desde dónde. */
@@ -33,7 +34,7 @@ const ICONO: Record<string, number> = {
   oleada: 6, segundaDaga: 16, proyectil: 9, abrasador: 10, manosArdientes: 11, saeta: 17, llama: 17, bendicion: 17, armaEspiritual: 14,
   escenario: 15, pocion: 2, descarga: 8, intimidar: 3, esquivar: 13, ayudar: 12, correr: 4, esprintar: 4, destrabarse: 4, retirada: 4, empujar: 7, daga: 16,
 };
-const icono = (id: string): number => ICONO[id] ?? 1;
+const icono = (id: string): number => ICONO[id] ?? habilidad(id)?.icono ?? 1;
 
 /** El ataque normal de cada uno. Si hay varios, se elige solo el que más daño haga. */
 const BASICOS: Record<string, string[]> = {
@@ -47,16 +48,18 @@ export function activo(c: Combate, u: Unidad): Unidad {
 
 /** Daño que hará de media. Sirve para comparar ataques entre sí. */
 export function valor(c: Combate, a: Unidad, o: Unidad, p: Poder): { prob?: number; dano: number } {
-  if (p.id === "proyectil") return { prob: 1, dano: 10.5 };
+  if (p.valor) return { prob: p.ataque && probabilidad(c, a, o, p.ataque(a)), dano: p.valor(c, a, o) };
+  const trucos = a.nivel >= 9 ? 3 : a.nivel >= 5 ? 2 : 1;
+  if (p.id === "proyectil") return { prob: 1, dano: (2 + trucos) * 3.5 + rasgo(a, "magia") };
   if (p.id === "llama") {
     const prob = Math.min(1, Math.max(0, (cdHechizos(a) - 1 - o.mods.des) / 20));
-    return { prob, dano: prob * 4.5 };
+    return { prob, dano: prob * (4.5 * trucos + rasgo(a, "magia")) };
   }
   const at = p.ataque?.(a);
   if (!at) return { dano: 0 };
   const prob = probabilidad(c, a, o, at);
   const dadosDano = at.dano[0] * (at.dano[1] + 1) / 2 * (tiene(o, "roto") ? 2 : 1); // con la guardia rota, crítico
-  let dano = prob * (dadosDano + at.dano[2]) * (p.id === "abrasador" ? 3 : 1);
+  let dano = prob * (dadosDano + at.dano[2] + rasgo(a, at.conjuro ? "magia" : "dano")) * (p.id === "abrasador" ? 3 : p.coste === "accion" && !at.conjuro ? a.golpes : 1);
   if (o.resiste.includes(at.tipo)) dano /= 2;
   if (o.vulnerable.includes(at.tipo)) dano *= 2;
   return { prob, dano };
@@ -175,7 +178,15 @@ function juntos(c: Combate, u: Unidad): Blanco[] {
 }
 
 /** Las cartas que se enseñan ahora mismo. La primera es el consejo. */
-export function cartasDe(c: Combate, quien: Unidad): Carta[] {
+/** Las habilidades aprendidas, en pocas palabras: el texto largo se lee al elegirlas y en el Códice. */
+const BREVE: Record<string, string> = {
+  torbellino: "A todos los de tu lado", seismo: "Daña y derriba en grupo", ejecutar: "Triple si está a media vida", rafaga: "Tres golpes seguidos", sombra: "Apareces detrás y apuñalas",
+  lluviaDagas: "4d6 en grupo y sangran", pielPiedra: "Escudo de 12", embestida: "Corres, chocas y empujas", pactoSangre: "4d10, te cuesta 6 de vida", cadena: "Rayo que salta a tres", bolaFuego: "6d6 en una zona grande",
+  vortice: "Los junta y los tritura", prisionHielo: "Daña y puede congelar", marea: "Cura a todo el grupo", pilarLuz: "4d8 en grupo y os cura", raices: "Daña y los deja atrapados", ordenar: "Tu aliado ataca gratis",
+  gritoGuerra: "Ventaja para todos", canto: "Lucha por ti un turno",
+};
+
+export function cartasDe(c: Combate, quien: Unidad, max = quien.aprendidos.length ? 6 : 4): Carta[] {
   const u = activo(c, quien), ultima = enUltimaAccion(c), r: (Carta & { nota: number })[] = [];
   const pon = (id: string, nombre: string, texto: string, blancos: Blanco[], nota: number, extra: Partial<Carta> = {}) => {
     if (blancos.length) r.push({ id, nombre, texto, icono: icono(id), gratis: false, blancos, nota, ...extra });
@@ -225,22 +236,36 @@ export function cartasDe(c: Combate, quien: Unidad): Carta[] {
     pon("armaEspiritual", "Martillo", "Golpea solo, sin gastar turno", m, nota(m) + 6, { gratis: true });
     pon("saeta", "Rayo", "Mucho daño, y ayuda al grupo", s, nota(s) * 0.8);
   }
+  // Lo que has aprendido en la expedición. La nota la pone cada habilidad con `valor`.
+  for (const id of u.aprendidos) {
+    const p = habilidad(id)!, gratis = p.coste === "adicional";
+    if (sinRecursos(c, u, p)) continue;
+    if (p.apunta === "yo") {
+      const n = p.valor!(c, u, u);
+      if (n > 0) pon(id, p.nombre, BREVE[id] ?? p.texto, [{ nota: n, pasos: [{ t: "poder", poder: id }] }], n + (gratis ? 5 : 0), { gratis });
+    } else {
+      const bs = planes(c, u, p).filter((b) => b.nota > 0);
+      pon(id, p.nombre, BREVE[id] ?? p.texto, bs, nota(bs) * (gratis ? 1 : 0.85) + (gratis ? 6 : 0), { gratis });
+    }
+  }
   const e = escenario(c, u);
   if (e) pon("escenario", e.tipo === "columna" ? "Columna" : "Brasero", e.tipo === "columna" ? "La tiras encima de ellos" : "Vuelcas el fuego sobre ellos", [e.b], e.b.nota);
 
   if (!at.length && u.turno.acciones > 0 && !ultima) pon("avanzar", "Avanzar", "Te acercas y te cubres", [avanzar(c, u)], 1);
 
   r.sort((x, y) => y.nota - x.nota);
-  // Cuatro como mucho, y «Atacar» siempre está.
-  const cuatro = r.slice(0, 4), a = r.find((x) => x.id === "atacar");
-  if (a && !cuatro.includes(a)) cuatro[3] = a;
+  // Cuatro como mucho (seis si has aprendido habilidades), y «Atacar» siempre está.
+  const cuatro = r.slice(0, max), a = r.find((x) => x.id === "atacar");
+  if (a && !cuatro.includes(a)) cuatro[max - 1] = a;
   return cuatro.map(({ nota: _n, ...k }) => k);
 }
 
 /** Todo lo demás, para quien quiera más control. */
 export function masCartas(c: Combate, quien: Unidad): (Carta & { no?: string })[] {
   const u = activo(c, quien);
-  return poderesDe(u).filter((p) => p.id !== "oleada" || u.turno.haAtacado).map((p) => {
+  const todos = poderesDe(u), gratis = new Set(todos.filter((p) => p.coste === "adicional" && !sinRecursos(c, u, p)).map((p) => p.nombre));
+  // Si algo se puede hacer gratis (el pícaro corre como acción adicional), no enseñamos la versión cara.
+  return todos.filter((p) => (p.id !== "oleada" || u.turno.haAtacado) && (p.coste === "adicional" || !gratis.has(p.nombre))).map((p) => {
     const base = { id: p.id, nombre: p.nombre, texto: p.texto, icono: icono(p.id), gratis: p.coste === "adicional" };
     let no = sinRecursos(c, u, p), blancos: Blanco[] = [], libre: Poder | undefined;
     if (!no) {
@@ -258,4 +283,15 @@ export function masCartas(c: Combate, quien: Unidad): (Carta & { no?: string })[
 /** ¿Queda algo que merezca la pena? Si no, el turno se acaba solo. */
 export function turnoGastado(c: Combate, u: Unidad): boolean {
   return !enUltimaAccion(c) && enPie(u) && u.turno.acciones < 1 && !cartasDe(c, u).length;
+}
+
+/** Entre moverse y pegar pueden pasar cosas (un golpe al alejarte, tus espinas...). ¿Sigue teniendo sentido el paso? */
+export function sigueValiendo(c: Combate, paso: Accion): boolean {
+  if (c.fin || paso.t !== "poder") return !c.fin;
+  // Al moverse puede haber gastado una reacción que consume magia (el Escudo del mago).
+  const p = poder(paso.poder);
+  if (sinRecursos(c, activo(c, actor(c)), p)) return false;
+  if (!paso.objetivo) return true;
+  const o = c.unidades.find((x) => x.id === paso.objetivo);
+  return !!o && !o.muerto && (p.apunta !== "enemigo" || enPie(o));
 }

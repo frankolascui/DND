@@ -7,12 +7,12 @@
 // lo que evitará trampas cuando el motor corra en el servidor.
 // ============================================================
 import { dado, dados } from "./azar";
-import { alcanzables, camino, cobertura, destinos, misma, ocupa, separacion } from "./mapa";
+import { alcanzables, cabe, camino, cobertura, destinos, misma, ocupa, separacion } from "./mapa";
 import {
-  atacar, buscar, COSTE, danar, enPie, gastarImpetu, IMPETU_MAX, interrumpir, poner, quitar, ganarImpetu, salvar, tiene, tiradaDeMuerte, vivos,
+  atacar, buscar, COSTE, curar, danar, inmuneLava, rasgo, enPie, gastarImpetu, IMPETU_MAX, interrumpir, poner, quitar, ganarImpetu, salvar, tiene, tiradaDeMuerte, vivos,
 } from "./reglas";
 import { impedimento, objetivos, poder, poderesDe, usarPoder } from "./poderes";
-import type { Accion, Casilla, Combate, Evento, Turno, Unidad } from "./tipos";
+import type { Accion, Casilla, Clase, Combate, Evento, Turno, Unidad } from "./tipos";
 
 /** A quién le toca. Un héroe que acaba de caer se cuela para su última acción. */
 export const actor = (c: Combate): Unidad => buscar(c, c.ultimaAccion[0] ?? c.orden[c.indice]);
@@ -24,10 +24,13 @@ export const turnoVacio = (): Turno => ({
 
 /** Tira iniciativa y empieza el primer turno. */
 export function empezar(c: Combate): Evento[] {
+  c.impetu = Math.min(IMPETU_MAX, Math.max(0, ...c.unidades.map((u) => u.rasgos.impetu ?? 0)));
   for (const u of c.unidades) u.iniciativa = dado(c.azar, 20) + u.mods.des;
   c.orden = [...c.unidades].sort((a, b) => b.iniciativa - a.iniciativa || b.mods.des - a.mods.des || a.id.localeCompare(b.id)).map((u) => u.id);
   c.indice = 0; c.ronda = 1;
   const ev: Evento[] = [{ t: "ronda", ronda: 1 }];
+  if (c.impetu) ev.push({ t: "impetu", valor: c.impetu });
+  for (const u of c.unidades) if (rasgo(u, "inicio")) { u.pgTemp = rasgo(u, "inicio"); ev.push({ t: "escudo", id: u.id, valor: u.pgTemp }); }
   empezarTurno(c, ev);
   return ev;
 }
@@ -55,7 +58,9 @@ function empezarTurno(c: Combate, ev: Evento[]): void {
     if (!enPie(u)) return pasar(c, ev);
   }
   if (c.anuncio?.de === u.id) lanzarAnuncio(c, ev);
-  if (enLava(c, u) && u.clase !== "coloso" && u.clase !== "ascua") danar(c, ev, u, dado(c.azar, 6), "fuego");
+  if (enLava(c, u) && !inmuneLava(u)) danar(c, ev, u, dado(c.azar, 6), "fuego");
+  if (tiene(u, "ardiendo") && enPie(u)) { danar(c, ev, u, dado(c.azar, 6) + 1, "fuego"); if (enPie(u) && dado(c.azar, 2) === 1) quitar(ev, u, "ardiendo"); }
+  if (rasgo(u, "regenera") && enPie(u) && u.pg < u.pgMax) curar(c, ev, u, rasgo(u, "regenera"));
   comprobarFin(c, ev);
   if (c.fin) return;
   if (!enPie(u)) return pasar(c, ev);
@@ -64,9 +69,10 @@ function empezarTurno(c: Combate, ev: Evento[]): void {
   let mov = u.mov - (tiene(u, "frenado") ? 2 : 0);
   if (tiene(u, "derribado")) { mov -= Math.floor(u.mov / 2); quitar(ev, u, "derribado"); } // levantarse cuesta
   u.turno.movimiento = Math.max(0, mov);
-  u.turno.acciones = u.pierdeAccion ? 0 : u.clase === "coloso" ? 1 + u.fase : 1; // el jefe: 2 acciones, y 3 en la fase 2
+  u.turno.acciones = u.pierdeAccion ? 0 : u.tam > 1 ? 1 + u.fase : 1; // el jefe: 2 acciones, y 3 en la fase 2
   u.turno.adicional = true;
   u.pierdeAccion = false;
+  u.remato = false;
 }
 
 function pasar(c: Combate, ev: Evento[]): void {
@@ -78,7 +84,7 @@ function pasar(c: Combate, ev: Evento[]): void {
 
 export function comprobarFin(c: Combate, ev: Evento[]): void {
   if (c.fin) return;
-  const jefe = c.unidades.find((u) => u.clase === "coloso");
+  const jefe = c.unidades.find((u) => u.tam > 1);
   if ((jefe && jefe.muerto) || !vivos(c, "enemigos").length) c.fin = "heroes";
   else if (!vivos(c, "heroes").length && !c.ultimaAccion.length) c.fin = "enemigos";
   if (c.fin) { c.anuncio = undefined; ev.push({ t: "fin", ganan: c.fin }); }
@@ -107,6 +113,7 @@ function mover(c: Combate, ev: Evento[], u: Unidad, ruta: Casilla[]): void {
       for (const e of c.unidades) {
         if (e.bando === u.bando || !enPie(e) || !e.reaccion) continue;
         const at = e.ataques[0];
+        if (tiene(e, "encantado") || tiene(e, "congelado")) continue;
         if (at.distancia || separacion(u, e) > at.alcance || separacion(u, e, p) <= at.alcance) continue;
         cortar();
         e.reaccion = false;
@@ -117,7 +124,7 @@ function mover(c: Combate, ev: Evento[], u: Unidad, ruta: Casilla[]): void {
     }
     u.x = p.x; u.y = p.y;
     tramo.push(p);
-    if (enLava(c, u) && u.clase !== "coloso" && u.clase !== "ascua") {
+    if (enLava(c, u) && !inmuneLava(u)) {
       cortar();
       danar(c, ev, u, dado(c.azar, 6), "fuego");
       if (!enPie(u)) return;
@@ -271,6 +278,28 @@ function seguirSiHaCaido(c: Combate, ev: Evento[]): void {
   if (!c.fin && !c.ultimaAccion.length && !enPie(buscar(c, c.orden[c.indice]))) pasar(c, ev);
 }
 
+/** Algunos jefes piden ayuda al cambiar de fase. */
+function refuerzos(c: Combate, ev: Evento[]): void {
+  for (const j of c.unidades.filter((x) => x.tam > 1 && x.fase === 2 && enPie(x) && !x.ultimoUsado)) {
+    j.ultimoUsado = true;
+    const clase = j.clase === "reyCangrejo" ? "cangrejo" : j.clase === "leviatan" ? "medusa" : undefined;
+    for (let i = 0; clase && i < 2; i++) {
+      const u = nacer(clase, `s${++c.suma}`, 0, 0, undefined);
+      u.pg = u.pgMax = Math.max(6, Math.round(u.pgMax * 0.6)); u.nivel = j.nivel;
+      const sitios: Casilla[] = [];
+      for (let y = 0; y < c.alto; y++) for (let x = 8; x < c.ancho; x++) if (cabe(c, u, { x, y })) sitios.push({ x, y });
+      const p = sitios[dado(c.azar, sitios.length) - 1];
+      if (!p) return;
+      u.x = p.x; u.y = p.y;
+      c.unidades.push(u); c.orden.push(u.id);
+      ev.push({ t: "aparece", id: u.id });
+    }
+  }
+}
+/** Lo rellena encuentros.ts: así el motor no depende de las fichas (y no hay importación circular). */
+let nacer: (clase: Clase, id: string, x: number, y: number, n?: number) => Unidad = () => { throw new Error("Faltan las fichas"); };
+export const conFichas = (f: typeof nacer): void => { nacer = f; };
+
 function usarLegal(c: Combate, ev: Evento[], u: Unidad, acc: Extract<Accion, { t: "poder" }>, ventaja: boolean): void {
   const p = poder(acc.poder);
   if (u.bando === "heroes" && !poderesDe(u).includes(p)) throw new Error(`${u.nombre} no sabe hacer eso`);
@@ -285,5 +314,6 @@ function usarLegal(c: Combate, ev: Evento[], u: Unidad, acc: Extract<Accion, { t
   c.repite = !!acc.inspirado;
   usarPoder(c, ev, u, p, acc.objetivo, acc.casilla, acc.heroico, ventaja);
   c.repite = false;
+  refuerzos(c, ev);
   if (p.id === "ayudar") ganarImpetu(c, ev, u);
 }

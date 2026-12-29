@@ -16,11 +16,17 @@ const MEDIDAS: Record<string, Medidas> = {
   cascote: { pieX: 48, pieY: 76, ancho: 96, alto: 84, miraDerecha: true, cabeza: 64 },
   ascua: { pieX: 36, pieY: 62, ancho: 72, alto: 78, miraDerecha: true, cabeza: 54 },
   coloso: { pieX: 144, pieY: 221, ancho: 290, alto: 232, miraDerecha: false, cabeza: 190 },
+  ahogado: { pieX: 50, pieY: 97, ancho: 104, alto: 104, miraDerecha: true, cabeza: 76 },
+  medusa: { pieX: 36, pieY: 80, ancho: 72, alto: 84, miraDerecha: true, cabeza: 66 },
+  cangrejo: { pieX: 60, pieY: 79, ancho: 132, alto: 88, miraDerecha: true, cabeza: 46 },
+  farolero: { pieX: 62, pieY: 117, ancho: 132, alto: 124, miraDerecha: true, cabeza: 88 },
+  reyCangrejo: { pieX: 146, pieY: 222, ancho: 290, alto: 232, miraDerecha: false, cabeza: 170 },
+  leviatan: { pieX: 146, pieY: 222, ancho: 290, alto: 232, miraDerecha: false, cabeza: 176 },
 };
 /** Número de cuadro de cada pose suelta (ver arte/sprites.py). */
 const POSES: Record<string, Record<string, number>> = {
   heroe: { alzar: 8, golpe: 9, sigue: 10, dolor: 11, caido: 12, magia: 13 },
-  cascote: { alzar: 8, golpe: 9, sigue: 10, dolor: 11 }, ascua: { alzar: 8, golpe: 9, sigue: 10, dolor: 11 },
+  cascote: { alzar: 8, golpe: 9, sigue: 10, dolor: 11 }, bicho: { alzar: 8, golpe: 9, sigue: 10, dolor: 11 }, ascua: { alzar: 8, golpe: 9, sigue: 10, dolor: 11 },
   coloso: { alzar: 6, golpe: 7, sigue: 7, dolor: 10, prepara: 8, aplasta: 9 },
 };
 
@@ -32,6 +38,8 @@ export class Figura {
   private barra: Phaser.GameObjects.Graphics;
   private iconos: Phaser.GameObjects.Image[] = [];
   private estados = new Set<string>();
+  private halo?: Phaser.GameObjects.Image;   // resplandor de los enemigos de élite
+  escudo = 0; sangre = 0;
   private m: Medidas;
   private hoja: string;
   pg: number;
@@ -45,11 +53,16 @@ export class Figura {
     this.id = u.id; this.unidad = u; this.pg = u.pg; this.guardia = u.guardiaMax; this.hoja = u.clase; this.m = MEDIDAS[u.clase];
     this.casilla = { x: u.x, y: u.y };
     const p = this.punto(u);
-    const r = u.tam > 1 ? 118 : u.clase === "ascua" ? 20 : 36;
+    const r = u.tam > 1 ? 118 : u.clase === "ascua" || u.clase === "medusa" ? 20 : u.clase === "cangrejo" ? 52 : 36;
     this.sombra = s.add.ellipse(p.x, p.y, r, r * 0.3, 0x08060c, 0.55);
     this.sprite = s.add.sprite(p.x, p.y, u.clase, 0);
     this.barra = s.add.graphics();
     capa.add([this.sombra, this.sprite, this.barra]);
+    if (u.aura) {
+      this.halo = s.add.image(p.x, p.y, "luz").setTint(Phaser.Display.Color.HexStringToColor(u.aura).color).setBlendMode(Phaser.BlendModes.ADD).setScale(0.75, 0.9).setAlpha(0.8);
+      capa.add(this.halo); this.sprite.setScale(1.18);
+      s.tweens.add({ targets: this.halo, alpha: 0.4, duration: 700, yoyo: true, repeat: -1, ease: "Sine.easeInOut" });
+    }
     this.mirar(u.bando === "heroes" ? 1 : -1);
     this.quieto(true);
     this.colocar();
@@ -84,6 +97,7 @@ export class Figura {
     this.sombra.setPosition(x, y).setDepth(1);
     this.sprite.setDepth(this.caida ? 2 + y / 1000 : y);
     this.barra.setDepth(y + 0.2);
+    this.halo?.setPosition(x, y - this.m.cabeza * 0.5).setDepth(y - 0.2);
     const w = this.unidad.tam > 1 ? 0 : 28; // la vida del jefe va arriba, en grande
     const g = this.barra.clear();
     if (w && !this.muerta) {
@@ -93,6 +107,8 @@ export class Figura {
       g.fillStyle(heroe ? (k > 0.5 ? 0x4fae5a : k > 0.25 ? 0xe0a030 : 0xd8443c) : 0xc23d2a).fillRect(bx + 1, by + 1, Math.ceil((w - 2) * k), 3);
       g.fillStyle(0xffffff, 0.35).fillRect(bx + 1, by + 1, Math.ceil((w - 2) * k), 1);
     }
+    if (!this.muerta && this.escudo > 0) g.lineStyle(1, 0x9fc8ff, 1).strokeRect(Math.round(x - 14) - 0.5, Math.round(y + 4) - 0.5, 29, 6);
+    if (!this.muerta) for (let i = 0; i < this.sangre; i++) g.fillStyle(0xff3a54).fillRect(Math.round(x - 14) + i * 5, y + (this.unidad.guardiaMax && w ? 17 : 10), 4, 3); // sangrado acumulado
     if (w && !this.muerta && this.unidad.guardiaMax) { // la guardia: un escudito por cada golpe que aguanta
       const n = this.unidad.guardiaMax, paso = 9, x0 = Math.round(x - (n * paso) / 2);
       for (let i = 0; i < n; i++) g.fillStyle(0x0c0910).fillRect(x0 + i * paso, y + 10, 8, 5).fillStyle(this.rota ? 0xffd76a : i < this.guardia ? 0xa9c4e8 : 0x3a3446).fillRect(x0 + i * paso + 1, y + 11, 6, 3);
@@ -106,7 +122,7 @@ export class Figura {
     this.iconos.forEach((i) => i.destroy());
     this.iconos = [...this.estados].filter((e) => e !== "roto").map((e) => this.s.add.image(0, 0, "estados", ESTADOS.indexOf(e)));
     this.capa.add(this.iconos);
-    if (this.rota) this.sprite.setTint(0xffe08a); else this.sprite.clearTint();
+    if (this.rota) this.sprite.setTint(0xffe08a); else if (this.estados.has("congelado")) this.sprite.setTint(0x8fd8ff); else if (this.estados.has("encantado")) this.sprite.setTint(0xff9ad0); else this.sprite.clearTint();
     this.sprite.setAlpha(this.estados.has("invisible") || this.estados.has("escondido") ? 0.55 : 1);
     this.colocar();
   }
@@ -121,11 +137,11 @@ export class Figura {
   }
   andar(): void { this.sprite.play(`${this.hoja}-andar`, true); }
   pose(p: string): void {
-    const t = POSES[this.unidad.clase] ?? POSES.heroe;
+    const t = this.unidad.tam > 1 ? POSES.coloso : this.unidad.bando === "heroes" ? POSES.heroe : POSES.bicho;
     this.sprite.anims.stop();
     this.sprite.setFrame(t[p] ?? t.golpe);
   }
-  fase2(): void { this.hoja = "coloso2"; this.sprite.setTexture("coloso2", 0); this.quieto(); }
+  fase2(): void { this.hoja = `${this.unidad.clase}2`; this.sprite.setTexture(this.hoja, 0); this.quieto(); }
 
-  destruir(): void { this.muerta = true; this.sprite.destroy(); this.sombra.destroy(); this.barra.destroy(); this.iconos.forEach((i) => i.destroy()); this.iconos = []; }
+  destruir(): void { this.muerta = true; this.sprite.destroy(); this.sombra.destroy(); this.halo?.destroy(); this.barra.destroy(); this.iconos.forEach((i) => i.destroy()); this.iconos = []; }
 }

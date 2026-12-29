@@ -6,7 +6,7 @@
 // ============================================================
 import { alcanzables, cabe, clave, cobertura, cono, destinos, misma, ocupa, separacion, unidadEn } from "./mapa";
 import { impedimento, objetivos, poder, poderesDe } from "./poderes";
-import { balance, COSTE, enPie, IMPETU_MAX, probabilidad, signo, tiene, vivos } from "./reglas";
+import { balance, COSTE, enPie, IMPETU_MAX, inmuneLava, probabilidad, signo, tiene, vivos } from "./reglas";
 import { enUltimaAccion, objetivosAhora, parejas } from "./motor";
 import type { Accion, Casilla, Combate, Unidad } from "./tipos";
 
@@ -15,7 +15,7 @@ const FIN: Accion = { t: "fin" };
 /** ¿Es peligroso quedarse en `p`? (zona roja o lava) */
 export function peligro(c: Combate, u: Unidad, p: Casilla): boolean {
   const roja = !!c.anuncio && c.anuncio.de !== u.id && ocupa(u, p).some((q) => c.anuncio!.casillas.some((z) => misma(z, q)));
-  const lava = u.clase !== "ascua" && u.clase !== "coloso" && c.lava.some((z) => misma(z, p));
+  const lava = !inmuneLava(u) && c.lava.some((z) => misma(z, p));
   return roja || lava;
 }
 
@@ -41,11 +41,29 @@ function pasosHasta(c: Combate, u: Unidad, o: Unidad, alcance: number): Map<stri
 export function decidirEnemigo(c: Combate, u: Unidad): Accion {
   const heroes = vivos(c, "heroes");
   if (!heroes.length || u.turno.acciones < 1) return FIN;
+  if (tiene(u, "encantado")) return traidor(c, u);
   switch (u.clase) {
-    case "ascua": return ascua(c, u, heroes);
-    case "coloso": return coloso(c, u, heroes);
+    case "ascua": case "medusa": return ascua(c, u, heroes);
+    case "farolero": return farolero(c, u, heroes);
+    case "coloso": case "reyCangrejo": case "leviatan": return coloso(c, u, heroes);
     default: return cascote(c, u, heroes);
   }
+}
+
+/** Encantado: ataca al compañero que tenga más cerca. */
+function traidor(c: Combate, u: Unidad): Accion {
+  const o = vivos(c, "enemigos").filter((x) => x.id !== u.id).sort((a, b) => separacion(u, a) - separacion(u, b))[0];
+  if (!o) return FIN;
+  const at = u.ataques[0];
+  if (separacion(u, o) <= at.alcance) return { t: "poder", poder: "traicion", objetivo: o.id };
+  return acercarse(c, u, o, at.alcance) ?? FIN;
+}
+
+/** Farolero: si hay un compañero herido lo cura; si no, dispara de lejos. */
+function farolero(c: Combate, u: Unidad, heroes: Unidad[]): Accion {
+  const h = vivos(c, "enemigos").filter((x) => x.id !== u.id && x.pg < x.pgMax * 0.6 && separacion(u, x) <= 8).sort((a, b) => a.pg / a.pgMax - b.pg / b.pgMax)[0];
+  if (h && u.turnosJugados % 2 === 0) return { t: "poder", poder: "candil", objetivo: h.id };
+  return ascua(c, u, heroes);
 }
 
 /** Cascote: va a por el más cercano y le pega. Respeta la marca de la Guerrera. */
@@ -170,6 +188,14 @@ export function decidirHeroe(c: Combate, u: Unidad): Accion {
 function mejorAtaque(c: Combate, u: Unidad, malos: Unidad[]): Accion | undefined {
   let mejor: Accion | undefined, max = 0;
   for (const p of poderesDe(u)) {
+    if (p.valor) {
+      if (p.apunta !== "enemigo" || impedimento(c, u, p)) continue;
+      for (const id of objetivos(c, u, p).ids) {
+        const n = p.valor(c, u, malos.find((m) => m.id === id)!);
+        if (n > max) { max = n; mejor = { t: "poder", poder: p.id, objetivo: id }; }
+      }
+      continue;
+    }
     if (p.apunta === "cono") {
       if (impedimento(c, u, p)) continue;
       for (const q of objetivos(c, u, p).casillas) {

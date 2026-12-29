@@ -8,13 +8,13 @@
 //   4. vuelta a empezar
 // ============================================================
 import Phaser from "phaser";
-import { cartasDe, masCartas, turnoGastado, type Blanco, type Carta } from "../combate/cartas";
+import { cartasDe, masCartas, sigueValiendo, turnoGastado, type Blanco, type Carta } from "../combate/cartas";
 import { crearCombate, type Dificultad } from "../combate/encuentros";
 import { decidirEnemigo, decidirHeroe, peligro } from "../combate/ia";
 import { camino, destinos, misma, ocupa, separacion, unidadEn } from "../combate/mapa";
 import { actor, aplicar, empezar, enUltimaAccion } from "../combate/motor";
 import { objetivos } from "../combate/poderes";
-import { IMPETU_MAX, tiene, vivos } from "../combate/reglas";
+import { enPie, IMPETU_MAX, tiene, vivos } from "../combate/reglas";
 import type { Accion, Casilla, Combate, Evento, Unidad } from "../combate/tipos";
 import { Animador } from "../combate/vista/Animador";
 import { cargarArte, RETRATO } from "../combate/vista/arte";
@@ -22,6 +22,9 @@ import { Figura, ORIGEN_Y, TX, TY } from "../combate/vista/Figura";
 import { Hud, planoDe, ventana, type BotonVentana, type EstadoPanel } from "../combate/vista/Hud";
 import { activarSonido, estaMudo, hayMusica, musica, paralaMusica, ponerMusica, silenciar, sonido } from "../combate/vista/sonido";
 import { guardar, leer } from "../combate/vista/ajustes";
+import { guardarFaro, guardarPartida, leerFaro, leerPartida } from "../expedicion/guardado";
+import { combateDe, ganar, perder, type Partida } from "../expedicion/partida";
+import { ZONAS } from "../expedicion/travesia";
 
 /** Qué está haciendo el jugador ahora mismo. */
 type Modo =
@@ -61,7 +64,11 @@ export class EscenaCombate extends Phaser.Scene {
 
   constructor() { super("EscenaCombate"); }
 
-  init(d: { encuentro?: string; dificultad?: Dificultad }): void {
+  /** Si estamos dentro de una expedición, aquí está su estado. */
+  private partida?: Partida;
+
+  init(d: { encuentro?: string; dificultad?: Dificultad; expedicion?: boolean }): void {
+    this.partida = d.expedicion ? leerPartida() : undefined; this.quienTocaba = "";
     this.encuentro = d.encuentro ?? "entrenamiento"; this.dificultad = d.dificultad ?? "facil";
     this.modo = { t: "espera" }; this.auto = false; this.ordenVisto = 0; this.flechas = []; this.arrastre = undefined;
     this.muertos = new Set(); this.cerrada = false; this.ventanaAbierta = false; this.lista = false; this.conTeclado = false;
@@ -69,8 +76,8 @@ export class EscenaCombate extends Phaser.Scene {
 
   async create(): Promise<void> {
     this.events.once("shutdown", () => { this.cerrada = true; paralaMusica(); window.removeEventListener("resize", this.alGirar); });
-    this.c = crearCombate(this.encuentro, Math.floor(Math.random() * 2 ** 31), this.dificultad);
-    const jefe = this.c.unidades.find((u) => u.clase === "coloso");
+    this.c = this.partida ? combateDe(this.partida) : crearCombate(this.encuentro, Math.floor(Math.random() * 2 ** 31), this.dificultad);
+    const jefe = this.c.unidades.find((u) => u.tam > 1);
     const plano = planoDe(innerWidth, innerHeight, !!jefe);
     this.scale.setGameSize(plano.ancho, plano.alto);
     await cargarArte(this);
@@ -91,6 +98,7 @@ export class EscenaCombate extends Phaser.Scene {
       opciones: () => this.opciones(),
     });
     this.an = new Animador(this, this.c, mundo, encima, { alEvento: (e) => this.alEvento(e) });
+    if (this.partida) this.an.ambiente = ZONAS[this.partida.zona].sala;
     this.an.montar((u) => new Figura(this, mundo, u));
     this.zonas = this.add.graphics().setDepth(0.8); this.marca = this.add.graphics().setDepth(1.5);
     mundo.add([this.zonas, this.marca]);
@@ -120,7 +128,7 @@ export class EscenaCombate extends Phaser.Scene {
   // ---------- pantalla: de pie o tumbada ----------
   private alGirar = (): void => {
     if (!this.lista || this.cerrada) return;
-    const p = planoDe(innerWidth, innerHeight, this.c.unidades.some((u) => u.clase === "coloso"));
+    const p = planoDe(innerWidth, innerHeight, this.c.unidades.some((u) => u.tam > 1));
     if (p.vertical === this.hud.plano.vertical && p.alto === this.hud.plano.alto) return;
     this.scale.setGameSize(p.ancho, p.alto);
     this.hud.montar(p); this.encajar(); this.ajustar(); this.pintarOrden();
@@ -151,6 +159,12 @@ export class EscenaCombate extends Phaser.Scene {
         return this.darControl(u);
       }
       if (this.modo.t !== "espera") this.ponerModo({ t: "espera" });
+      if (u.bando === "heroes" && u.aprendidos.length) { // con habilidades nuevas, el automático sigue el consejo de las cartas
+        const b = turnoGastado(this.c, u) ? undefined : cartasDe(this.c, u)[0]?.blancos[0];
+        if (!b) { await this.aplicarUna({ t: "fin" }); continue; }
+        for (const [i, a] of b.pasos.entries()) { if (this.cerrada || !sigueValiendo(this.c, a) || actor(this.c).id !== u.id || (i > 0 && !enPie(u))) break; await this.aplicarUna(a); }
+        continue;
+      }
       const a = u.bando === "heroes" ? decidirHeroe(this.c, u) : decidirEnemigo(this.c, u);
       // Los turnos de los enemigos van algo más deprisa: lo interesante es el tuyo.
       this.an.velocidad = (this.rapido ? 2 : 1) * (u.bando === "enemigos" ? 1.35 : 1);
@@ -188,6 +202,7 @@ export class EscenaCombate extends Phaser.Scene {
     if (vivos(this.c, "enemigos").some((e) => tiene(e, "roto")) && !leer("dnd-ayuda-guardia")) { guardar("dnd-ayuda-guardia", "1"); await this.explicar("¡Guardia rota!", "Cada ataque gasta los escudos azules, aunque falles.\n\nSin escudos brilla: ¡tu próximo acierto es crítico!"); }
     if (enUltimaAccion(this.c) && !leer("dnd-ayuda-ultima")) { guardar("dnd-ayuda-ultima", "1"); await this.explicar("Última acción", "Tu héroe ha caído, pero puede dar un golpe más.\n\nLuego levántalo con otro."); }
     if (this.c.impetu >= IMPETU_MAX && !leer("dnd-ayuda-juntos")) { guardar("dnd-ayuda-juntos", "1"); await this.explicar("¡Juntos!", "Habéis llenado la barra.\n\nDos héroes atacan a la vez y hacen muchísimo daño."); }
+    if (this.auto) return this.seguir(); // lo ha encendido mientras leía una explicación
     this.ponerModo({ t: "cartas" });
   }
   private quienTocaba = "";
@@ -199,7 +214,7 @@ export class EscenaCombate extends Phaser.Scene {
     this.ponerModo({ t: "espera" });
     for (const [i, a] of pasos.entries()) {
       // Si por el camino lo han tumbado, el resto del plan ya no vale.
-      if (this.c.fin || actor(this.c).id !== u.id || (i > 0 && u.pg <= 0)) break;
+      if (this.c.fin || actor(this.c).id !== u.id || (i > 0 && (u.pg <= 0 || !sigueValiendo(this.c, a)))) break;
       try { await this.aplicarUna(a); } catch (e) { this.an.aviso((e as Error).message, 0xff9a8a); break; }
     }
     void this.seguir();
@@ -210,12 +225,14 @@ export class EscenaCombate extends Phaser.Scene {
     if (e.t === "turno") { this.ordenVisto = Math.max(0, this.c.orden.indexOf(e.id)); this.pintarOrden(); this.pintarPanel(); }
     if (e.t === "impetu") { this.hud.impetu(e.valor); sonido.impetu(); }
     if (e.t === "morir") this.muertos.add(e.id);
-    if (e.t === "morir" || e.t === "caer" || e.t === "levantar") this.pintarOrden();
+    if (e.t === "morir" || e.t === "caer" || e.t === "levantar" || e.t === "aparece") this.pintarOrden();
     if (e.t === "dano" || e.t === "cura") this.time.delayedCall(60, () => { if (!this.cerrada && this.modo.t === "espera") this.pintarPanel(); });
     if (e.t === "anuncio" || e.t === "anuncioFuera") this.time.delayedCall(1, () => this.pintarZonas());
   }
   private pintarOrden(): void {
-    if (this.c.orden.length) this.hud.pintarOrden(this.c.orden.map((id) => this.an.figuras.get(id)!), this.ordenVisto, this.muertos);
+    // Los refuerzos ya están en el orden, pero su figura no existe hasta que se anima su llegada.
+    const hay = this.c.orden.filter((id) => this.an.figuras.has(id));
+    if (hay.length) this.hud.pintarOrden(hay.map((id) => this.an.figuras.get(id)!), Math.max(0, hay.indexOf(this.c.orden[this.ordenVisto])), this.muertos);
   }
 
   // ---------- modos ----------
@@ -408,7 +425,7 @@ export class EscenaCombate extends Phaser.Scene {
       { nombre: () => `Temblor: ${this.an.temblor ? "sí" : "no"}`, cierra: false, al: () => { this.an.temblor = !this.an.temblor; guardar("dnd-temblor", this.an.temblor ? "si" : "no"); } },
       { nombre: () => `Dado: ${leer("dnd-dado") === "solo" ? "solo" : "tú"}`, cierra: false, al: () => { guardar("dnd-dado", leer("dnd-dado") === "solo" ? "tocar" : "solo"); this.ajustar(); } },
       { nombre: () => "Ayuda", al: () => this.time.delayedCall(60, () => void this.explicar("Cómo se juega", AYUDA)) },
-      { nombre: () => "Menú", al: () => this.scene.start("EscenaMenu") },
+      { nombre: () => (this.partida ? "Salir" : "Menú"), al: () => this.scene.start(this.partida ? "EscenaExpedicion" : "EscenaMenu") },
       { nombre: () => "Seguir", al: () => undefined },
     ]);
   }
@@ -424,6 +441,16 @@ export class EscenaCombate extends Phaser.Scene {
     const gana = this.c.fin === "heroes";
     await this.an.espera(400);
     if (this.cerrada) return;
+    if (this.partida) {
+      const f = leerFaro();
+      if (gana) sonido.victoria(); else sonido.derrota();
+      const botin = gana ? ganar(this.partida, f, this.c) : undefined, fin = gana ? undefined : perder(this.partida, f);
+      guardarFaro(f); guardarPartida(this.partida);
+      this.an.aviso(gana ? "¡Victoria!" : "Habéis caído", gana ? 0xffd76a : 0xff8a7a);
+      await this.an.espera(1100);
+      if (!this.cerrada) this.scene.start("EscenaExpedicion", { botin, derrota: fin, partida: this.partida });
+      return;
+    }
     if (gana) { sonido.victoria(); guardar(`dnd-hecho-${this.encuentro}`, "1"); } else sonido.derrota();
     const caidos = this.c.unidades.filter((u) => u.bando === "heroes" && u.pg <= 0).length;
     const sigue = { entrenamiento: "escaramuza", escaramuza: "coloso" }[this.encuentro as "escaramuza"];

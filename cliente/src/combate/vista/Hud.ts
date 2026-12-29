@@ -122,7 +122,7 @@ export class Hud {
     // La zona de cartas: de pie son 2x2; tumbado, una fila.
     const x0 = V ? 9 : 152, y0 = V ? P + 86 : P + 6, ancho = V ? W - 18 : 354, alto = V ? H - 46 - y0 : 60;
     if (e.grupo) this.grupo(e.grupo, x0, y0, ancho);
-    if (e.cartas) this.rejilla(e.cartas.length, V ? (e.cartas.length < 3 ? 1 : 2) : 4, x0, y0, ancho, alto, V ? 74 : 60, 4).forEach((r, i) => this.carta(e.cartas![i], r, () => this.al.carta(i)));
+    if (e.cartas) this.rejilla(e.cartas.length, V ? (e.cartas.length < 3 ? 1 : 2) : e.cartas.length > 4 ? 3 : 4, x0, y0, ancho, alto, V ? (e.cartas.length > 4 ? 84 : 74) : 60, 4).forEach((r, i) => this.carta(e.cartas![i], r, () => this.al.carta(i)));
     if (e.blancos) this.rejilla(e.blancos.length, V ? 2 : Math.min(6, Math.max(4, e.blancos.length)), x0, y0, ancho, alto, V ? 60 : 60, 6).forEach((r, i) => this.blanco(e.blancos![i], r, () => this.al.blanco(i)));
     if (e.lista) this.lista(e.lista);
     this.marcada = Math.max(0, (e.cartas ?? e.blancos ?? []).findIndex((c) => c.consejo));
@@ -179,6 +179,9 @@ export class Hud {
       if (b.texto.width > hueco) b.texto.setScale(1);
       b.texto.setOrigin(0, 0.5).setPosition(r.x + 48, r.y + (r.h > 52 ? 21 : r.h / 2));
       if (r.h > 52) pon(texto(s, r.x + 48, r.y + 34, c.texto, 0xc8bcd4).setMaxWidth(hueco).setLineSpacing(-4));
+    } else if (r.h < 45) { // seis cartas en tumbado: icono a la izquierda y nombre al lado
+      pon(s.add.image(r.x + 15, r.y + r.h / 2, "iconos", c.icono));
+      b.texto.setOrigin(0, 0.5).setPosition(r.x + 28, r.y + r.h / 2).setMaxWidth(r.w - 34).setLineSpacing(-5);
     } else { pon(s.add.image(r.x + r.w / 2, r.y + 23, "iconos", c.icono).setScale(2)); b.texto.setPosition(r.x + r.w / 2, r.y + r.h - 12); }
     if (c.gratis) pon(texto(s, r.x + r.w - 6, r.y + 4, V ? "gratis" : "+", 0x9be38a, V ? "mini" : "letra").setOrigin(1, 0));
     if (c.consejo) { pon(s.add.image(r.x + 9, r.y + 8, "iconos", 1).setScale(0.8)); this.latir(b.fondo); }
